@@ -1,0 +1,17 @@
+**/node_modules/
+**/.data/
+**/dist/
+**/test-results/
+**/.env
+**/.env.*
+!**/.env.example
+!frontend/.env.connected
+**/*service-account*.json
+**/*firebase-adminsdk*.json
+**/*.pem
+**/*.key
+/MASTER_PLAN.md
+/backend/README.md
+/frontend/FRONTEND_PLAN.md
+/frontend/README.md
+/frontend/previews/

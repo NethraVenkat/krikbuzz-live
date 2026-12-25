@@ -1,0 +1,202 @@
+import {
+  randomBytes,
+  randomUUID,
+  createHash,
+  scrypt as derive,
+  timingSafeEqual,
+} from "node:crypto";
+import { promisify } from "node:util";
+import {
+  applicationDefault,
+  initializeApp,
+  deleteApp,
+} from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { fail } from "./store.js";
+const scrypt = promisify(derive);
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+const safeUser = (p) => ({
+  id: p._id,
+  name: p.name,
+  email: p.email,
+  role: p.role,
+});
+
+export function createAuth(db, settings) {
+  const profiles = db.collection("profiles"),
+    sessions = db.collection("sessions");
+  const local = settings.localAuth;
+  const app = local
+    ? null
+    : initializeApp(
+        { credential: applicationDefault(), projectId: settings.projectId },
+        "krikbuzz-" + randomUUID(),
+      );
+  const admin = app && getAuth(app);
+  async function provider(url, data, form = false) {
+    let res;
+    try {
+      res = await fetch(
+        url + "?key=" + encodeURIComponent(settings.firebaseKey),
+        {
+          method: "POST",
+          headers: {
+            "content-type": form
+              ? "application/x-www-form-urlencoded"
+              : "application/json",
+          },
+          body: form ? new URLSearchParams(data) : JSON.stringify(data),
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+    } catch {
+      throw fail(503, "Authentication provider unavailable.");
+    }
+    const r = await res.json();
+    if (!res.ok) {
+      const code = r.error?.message || "";
+      if (code === "EMAIL_EXISTS")
+        throw fail(409, "Email is already registered.");
+      if (code.includes("TOO_MANY")) throw fail(429, "Try again later.");
+      if (code.includes("WEAK_PASSWORD") || code.includes("INVALID_EMAIL"))
+        throw fail(400, "Invalid email or password format.");
+      if (
+        res.status >= 500 ||
+        code.includes("API_KEY") ||
+        code.includes("OPERATION_NOT_ALLOWED")
+      )
+        throw fail(503, "Authentication provider unavailable.");
+      throw fail(401, "Invalid or expired credentials.");
+    }
+    return r;
+  }
+  async function profile(uid, email, name) {
+    await profiles.updateOne(
+      { _id: uid },
+      {
+        $setOnInsert: { email, name: name || email.split("@")[0], role: "fan" },
+      },
+      { upsert: true },
+    );
+    return safeUser(await profiles.findOne({ _id: uid }));
+  }
+  async function localSession(uid) {
+    const token = randomBytes(32).toString("base64url"),
+      refresh = randomBytes(32).toString("base64url");
+    await sessions.insertOne({
+      _id: digest(refresh),
+      access: digest(token),
+      uid,
+      accessExpires: new Date(Date.now() + 3600000),
+      expiresAt: new Date(Date.now() + 604800000),
+    });
+    return {
+      token,
+      refresh,
+      user: safeUser(await profiles.findOne({ _id: uid })),
+    };
+  }
+  return {
+    async authenticate(signup, { email, password, name }) {
+      email = email.trim().toLowerCase();
+      if (local) {
+        const existing = await profiles.findOne({ email });
+        if (signup) {
+          if (existing) throw fail(409, "Email is already registered.");
+          const salt = randomBytes(16).toString("hex"),
+            hash = await scrypt(password, salt, 64);
+          const uid = randomUUID();
+          try {
+            await profiles.insertOne({
+              _id: uid,
+              email,
+              name,
+              role: "fan",
+              salt,
+              hash: hash.toString("hex"),
+            });
+          } catch (e) {
+            if (e.code === 11000)
+              throw fail(409, "Email is already registered.");
+            throw e;
+          }
+          return localSession(uid);
+        }
+        const actual = await scrypt(
+          password,
+          existing?.salt || "unregistered-account",
+          64,
+        );
+        if (
+          !existing?.hash ||
+          !timingSafeEqual(actual, Buffer.from(existing.hash, "hex"))
+        )
+          throw fail(401, "Invalid credentials.");
+        return localSession(existing._id);
+      }
+      const result = await provider(
+        "https://identitytoolkit.googleapis.com/v1/accounts:" +
+          (signup ? "signUp" : "signInWithPassword"),
+        { email, password, returnSecureToken: true },
+      );
+      const user = await profile(
+        result.localId,
+        email,
+        name || result.displayName,
+      );
+      return { user, token: result.idToken, refresh: result.refreshToken };
+    },
+    async verify(token) {
+      if (!token) throw fail(401, "Sign in to continue.");
+      let uid;
+      if (local)
+        uid = (
+          await sessions.findOne({
+            access: digest(token),
+            accessExpires: { $gt: new Date() },
+          })
+        )?.uid;
+      else {
+        try {
+          uid = (await admin.verifyIdToken(token, true)).uid;
+        } catch {
+          throw fail(401, "Invalid or expired session.");
+        }
+      }
+      const p = uid && (await profiles.findOne({ _id: uid }));
+      if (!p) throw fail(401, "Invalid or expired session.");
+      return safeUser(p);
+    },
+    async refresh(value) {
+      if (!value) throw fail(401, "No active session.");
+      if (local) {
+        const old = await sessions.findOneAndDelete({
+          _id: digest(value),
+          expiresAt: { $gt: new Date() },
+        });
+        if (!old) throw fail(401, "Session expired.");
+        return localSession(old.uid);
+      }
+      const result = await provider(
+        "https://securetoken.googleapis.com/v1/token",
+        { grant_type: "refresh_token", refresh_token: value },
+        true,
+      );
+      return {
+        token: result.id_token,
+        refresh: result.refresh_token,
+        user: await this.verify(result.id_token),
+      };
+    },
+    async logout(value, token) {
+      if (local && value) await sessions.deleteOne({ _id: digest(value) });
+      else if (!local && token) {
+        const u = await this.verify(token);
+        await admin.revokeRefreshTokens(u.id);
+      }
+    },
+    async close() {
+      if (app) await deleteApp(app);
+    },
+  };
+}

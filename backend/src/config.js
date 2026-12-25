@@ -1,0 +1,38 @@
+export function config(env = process.env) {
+  const dev = env.KRIKBUZZ_LOCAL === "1",
+    production = env.NODE_ENV === "production";
+  if (production && dev)
+    throw Error("Local development identity is disabled in production.");
+  const webOrigins = env.WEB_ORIGINS || env.RENDER_EXTERNAL_URL;
+  const settings = {
+    localAuth: dev && !env.FIREBASE_WEB_API_KEY,
+    uri: env.MONGODB_URI,
+    database: env.MONGODB_DB || "krikbuzz",
+    firebaseKey: env.FIREBASE_WEB_API_KEY,
+    projectId: env.FIREBASE_PROJECT_ID,
+    geminiKey: env.GEMINI_API_KEY,
+    model: env.GEMINI_MODEL || "gemini-2.5-flash",
+    redisUrl: env.REDIS_URL,
+    host: env.HOST || (dev ? "127.0.0.1" : "0.0.0.0"),
+    port: Number(env.PORT || 3000),
+    production,
+    serveFrontend: production || env.SERVE_FRONTEND === "1",
+    origins: (
+      webOrigins ||
+      "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"
+    )
+      .split(",")
+      .map((x) => x.trim()),
+  };
+  if (
+    !settings.uri ||
+    (!settings.localAuth && (!settings.firebaseKey || !settings.projectId)) ||
+    (!dev && !settings.geminiKey)
+  )
+    throw Error(
+      "Configure MONGODB_URI, FIREBASE_PROJECT_ID, FIREBASE_WEB_API_KEY and GEMINI_API_KEY or run npm run dev for local services.",
+    );
+  if (production && !webOrigins)
+    throw Error("Set WEB_ORIGINS to the deployed frontend origin.");
+  return settings;
+}

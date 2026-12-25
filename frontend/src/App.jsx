@@ -1,0 +1,738 @@
+import React, { useEffect, useMemo, useState, useRef } from "react";
+import {
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  AudioLines,
+  ChevronDown,
+  ChevronRight,
+  Flag,
+  Layers3,
+  ListFilter,
+  MapPin,
+  MessageCircle,
+  Pause,
+  Play,
+  Radio,
+  RadioTower,
+  SkipForward,
+  Sparkles,
+  Target,
+  UserRound,
+  WifiOff,
+  Zap,
+} from "lucide-react";
+import { clubs, overs, short, read, save, TICK } from "./match.js";
+import {
+  useFeed,
+  viewedHistory,
+  lookup,
+  prefix,
+  apiMode,
+  api,
+  setToken,
+} from "./transport.js";
+import {
+  Ask,
+  Auth,
+  Chat,
+  Dialog,
+  Gate,
+  Predict,
+  Scorecard,
+  Sync,
+} from "./Panels.jsx";
+import styles from "./Brand.module.css";
+import { ChaseTrend, InningsHighlights } from "./MatchInsights.jsx";
+
+const nav = [
+  ["Match centre", Activity],
+  ["Predictions", Target],
+  ["Fan chat", MessageCircle],
+];
+const tabs = ["Commentary", "Scorecard", "Key moments"];
+function Chip({ b }) {
+  return (
+    <span
+      className={"chip c" + b.token}
+      aria-label={
+        b.token === "W"
+          ? "Wicket"
+          : b.token === "Wd"
+            ? "Wide"
+            : b.token + " runs"
+      }
+    >
+      {b.token === "0" ? "•" : b.token}
+    </span>
+  );
+}
+function Broadcast({ view, sync, live, toggle, step, head }) {
+  return (
+    <section className="broadcast">
+      <div className="wave" aria-hidden="true">
+        {Array.from({ length: 33 }, (_, i) => (
+          <i
+            key={i}
+            style={{ height: 8 + Math.abs(Math.sin(i * 1.13)) * 44 + "px" }}
+          />
+        ))}
+      </div>
+      <span className="radioTile">
+        <Radio size={24} />
+      </span>
+      <h2>My Broadcast</h2>
+      <p>
+        {view
+          ? "Your score follows your viewing position."
+          : "Sync the score to your stream. See each ball when you see it on screen."}
+      </p>
+      {view ? (
+        <>
+          <div className="bcontrols">
+            <button onClick={toggle}>
+              {view.paused ? <Play size={15} /> : <Pause size={15} />}{" "}
+              {view.paused ? "Resume" : "Pause here"}
+            </button>
+            <button disabled={view.seq >= head} onClick={step}>
+              <SkipForward size={15} /> Next ball
+            </button>
+          </div>
+          <div className="bcontrols secondary">
+            <button onClick={sync}>Re-sync</button>
+            <button onClick={live}>
+              Go live <ArrowRight size={13} />
+            </button>
+          </div>
+        </>
+      ) : (
+        <button className="syncBtn" onClick={sync}>
+          <RadioTower size={16} /> Sync my broadcast <ArrowRight size={16} />
+        </button>
+      )}
+    </section>
+  );
+}
+function Hero({ b, view, group }) {
+  const team = clubs[b.team],
+    s = b.scoreAfter;
+  const recent = group.filter((x) => x.over === b.over);
+  const done =
+    s.legalBalls === 120 ||
+    s.wickets === 10 ||
+    (b.target > 0 && s.runs >= b.target);
+  return (
+    <section className="hero" aria-label="Match scoreboard">
+      <div className="heroshade">
+        <div className="herotop">
+          <span className="pill">
+            <i />
+            {view ? "MY BROADCAST" : "LIVE MATCH"}
+          </span>
+          <span>Simulated T20</span>
+          <span className="dotsep">·</span>
+          <span>Innings {b.innings}</span>
+        </div>
+        <div className="heroteam">
+          <span className={"shield " + b.team} aria-hidden="true">
+            {b.team === "MUM" ? <Zap size={26} /> : <Flag size={25} />}
+          </span>
+          <h2>
+            {team?.city} {team?.name}
+          </h2>
+        </div>
+        <div className="score">
+          <strong>
+            {s.runs}
+            <em>/</em>
+            {s.wickets}
+          </strong>
+          <span>({overs(s.legalBalls)} ov)</span>
+        </div>
+        <div className="chase">
+          <span className="chaseBar" />
+          {done
+            ? b.target
+              ? "Chase complete"
+              : "Innings complete"
+            : b.target
+              ? "Need " +
+                (b.target - s.runs) +
+                " runs from " +
+                (120 - s.legalBalls) +
+                " balls"
+              : "Setting the target"}
+        </div>
+        <div className="opponent">
+          vs {b.team === "MUM" ? "Bengaluru Blaze" : "Mumbai Mavericks"}{" "}
+          {b.target > 0 && (
+            <>
+              <span>•</span> Target {b.target}
+            </>
+          )}
+        </div>
+      </div>
+      <div className="herobottom">
+        <div className="overline">
+          <small>This over</small>
+          <div className="ballstrip">
+            {recent.map((x) => (
+              <Chip key={x.seq} b={x} />
+            ))}
+            {Array.from(
+              { length: Math.max(0, 6 - recent.filter((x) => x.legal).length) },
+              (_, i) => (
+                <span key={"e" + i} className="vacant" />
+              ),
+            )}
+          </div>
+        </div>
+        <div className="rr">
+          <small>Run rate</small>
+          <b>{s.legalBalls ? ((s.runs * 6) / s.legalBalls).toFixed(2) : "—"}</b>
+        </div>
+      </div>
+    </section>
+  );
+}
+function Feed({ rows, ask, paused, toggle }) {
+  const [filter, setFilter] = useState("All balls"),
+    [count, setCount] = useState(8);
+  const filtered = rows
+    .filter(
+      (b) =>
+        filter === "All balls" ||
+        (filter === "Wickets" ? b.wicket : b.batRuns === 4 || b.batRuns === 6),
+    )
+    .slice()
+    .reverse();
+  return (
+    <section className="card feed">
+      <div className="feedhead">
+        <div>
+          <span className="liveDot" />
+          <h2>Ball by ball</h2>
+        </div>
+        <div className="filter">
+          <ListFilter size={14} />
+          <select
+            aria-label="Filter deliveries"
+            value={filter}
+            onChange={(e) => {
+              setFilter(e.target.value);
+              setCount(8);
+            }}
+          >
+            {["All balls", "Boundaries", "Wickets"].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </div>
+        <button
+          className="icon"
+          title={paused ? "Resume feed" : "Pause feed"}
+          aria-label={paused ? "Resume feed" : "Pause feed"}
+          onClick={toggle}
+        >
+          {paused ? <Play size={15} /> : <Pause size={15} />}
+        </button>
+      </div>
+      {filtered.slice(0, count).map((b) => (
+        <article className="delivery" key={b.seq}>
+          <span className="ballnumber">{b.label}</span>
+          <Chip b={b} />
+          <div>
+            <strong>
+              {short(b.bowler)} to {short(b.striker)}
+            </strong>
+            <p>{b.commentary || "Commentary pending."}</p>
+          </div>
+          <button
+            className="ballask"
+            aria-label={"Ask about delivery " + b.label}
+            title="Ask about this ball"
+            onClick={() => ask(b.seq)}
+          >
+            <Sparkles size={15} />
+          </button>
+        </article>
+      ))}
+      {!filtered.length && (
+        <p className="empty">No matching deliveries in this innings.</p>
+      )}
+      {filtered.length > count && (
+        <button className="more" onClick={() => setCount(count + 8)}>
+          Earlier deliveries <ChevronDown size={16} />
+        </button>
+      )}
+    </section>
+  );
+}
+export default function App() {
+  const { history, status, event, reconnect } = useFeed(),
+    head = history.at(-1)?.seq ?? 0;
+  const [view, setView] = useState(() => read(prefix + "view", null)),
+    [page, setPage] = useState("Match centre"),
+    [tab, setTab] = useState(tabs[0]),
+    [modal, setModal] = useState(""),
+    [anchor, setAnchor] = useState(null),
+    [feedPause, setFeedPause] = useState(null);
+  const [user, setUser] = useState(() =>
+      apiMode ? null : read(prefix + "user", null),
+    ),
+    [syncRows, setSyncRows] = useState([]),
+    [authError, setAuthError] = useState("");
+  const lastOnline = useRef(null),
+    [missed, setMissed] = useState(null);
+  useEffect(() => {
+    if (status !== "Connected" && head && lastOnline.current === null)
+      lastOnline.current = head;
+    if (
+      status === "Connected" &&
+      lastOnline.current !== null &&
+      head > lastOnline.current
+    ) {
+      if (!view) setMissed({ from: lastOnline.current, to: head });
+      lastOnline.current = null;
+    }
+  }, [head, status, !!view]);
+  const seq = view?.seq ?? head;
+  const balls = useMemo(() => viewedHistory(history, seq), [seq, history]),
+    b = balls.at(-1),
+    group = b ? balls.filter((x) => x.innings === b.innings) : [];
+  useEffect(() => save(prefix + "view", view), [view]);
+  useEffect(() => {
+    if (!apiMode) return;
+    api("auth/refresh", { method: "POST", retry: false })
+      .then((d) => {
+        setToken(d.token);
+        setUser(d.user);
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!view || view.paused || view.seq >= head || status !== "Connected")
+      return;
+    const current = lookup(history, view.seq),
+      next = lookup(history, view.seq + 1);
+    const delta =
+      Date.parse(next?.recordedAt) - Date.parse(current?.recordedAt);
+    const timer = setTimeout(
+      () => setView((v) => (v && !v.paused ? { ...v, seq: v.seq + 1 } : v)),
+      Number.isFinite(delta) ? Math.max(100, delta) : TICK,
+    );
+    return () => clearTimeout(timer);
+  }, [view?.seq, view?.paused, head >= seq + 1, status]);
+  const live = () => {
+    setView(null);
+    setMissed(null);
+    setFeedPause(null);
+  };
+  const sync = () => {
+    setSyncRows(balls);
+    setModal("sync");
+  };
+  const ask = (n = seq) => {
+    setAnchor(n);
+    setModal("ask");
+  };
+  const openPage = (name) => {
+    setPage(name);
+    setModal("");
+    if (name === "Match centre") setTab("Commentary");
+  };
+  const askRows =
+    modal === "ask" && anchor ? viewedHistory(history, anchor) : [];
+  const predictor = {
+    ball: b,
+    balls,
+    user,
+    login: () => setModal("auth"),
+    event,
+    online: status === "Connected",
+  };
+  const gate = <Gate live={live} />;
+  const recovered =
+    missed && !view
+      ? apiMode
+        ? history.filter((x) => x.seq > missed.from && x.seq <= missed.to)
+        : Array.from(
+            { length: Math.min(missed.to - missed.from, 100) },
+            (_, i) =>
+              lookup(history, Math.max(missed.from, missed.to - 100) + i + 1),
+          )
+      : [];
+  return (
+    <>
+      <a className="skip" href="#main">
+        Skip to match
+      </a>
+      <header>
+        <div className="headinner">
+          <button
+            className={styles.brand}
+            aria-label="Krikbuzz Live home"
+            onClick={() => openPage("Match centre")}
+          >
+            <img src="/mark.svg" alt="" />
+            <span>
+              Krikbuzz<span className={styles.live}>Live</span>
+            </span>
+          </button>
+          <nav className="topnav" aria-label="Main navigation">
+            {nav.map(([name, Icon]) => (
+              <button
+                key={name}
+                className={page === name ? "active" : ""}
+                onClick={() => openPage(name)}
+              >
+                <Icon size={16} />
+                {name}
+              </button>
+            ))}
+          </nav>
+          <div className="headtools">
+            <button className="asknav" disabled={!b} onClick={() => ask()}>
+              <Sparkles size={16} /> Ask the match
+            </button>
+            <button
+              className="profile"
+              aria-label={user ? "Account for " + user.name : "Sign in"}
+              onClick={() => setModal(user ? "account" : "auth")}
+            >
+              {user ? (
+                (user.name ?? "F")[0].toUpperCase()
+              ) : (
+                <UserRound size={19} />
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+      <main id="main">
+        <div className="breadcrumb">
+          <span>Cricket</span>
+          <ChevronRight size={13} />
+          <span>Premier T20</span>
+          <ChevronRight size={13} />
+          <b>{page}</b>
+        </div>
+        <div className="pagetitle">
+          <div>
+            <h1>{page}</h1>
+            <p>
+              <MapPin size={14} /> Wankhede Stadium, Mumbai <span>·</span> T20
+              demonstration
+            </p>
+          </div>
+          <span
+            className={"status " + (status !== "Connected" ? "warning" : "")}
+          >
+            <i />
+            {status === "Connected"
+              ? view
+                ? "Broadcast synced"
+                : "Live connection"
+              : status}
+          </span>
+        </div>
+        {status !== "Connected" && (
+          <div className="notice" role="status">
+            <WifiOff size={16} />
+            {status === "Offline" ? "Offline · showing saved score" : status}
+            {apiMode && <button onClick={reconnect}>Retry</button>}
+          </div>
+        )}
+        {b ? (
+          <>
+            <Hero b={b} group={group} view={view} />
+            <div className="players">
+              <span>
+                <b>At the crease</b> {b.atCrease.filter(Boolean).join(" & ")}
+              </span>
+              <span>
+                <b>Bowler</b> {b.bowler}
+              </span>
+            </div>
+            {missed && !view && (
+              <div className="catchup" role="status">
+                <Radio size={18} />
+                <span>Caught up · {missed.to - missed.from} deliveries</span>
+                <button onClick={() => setModal("recap")}>
+                  View deliveries
+                </button>
+                <button
+                  aria-label="Dismiss catch-up"
+                  onClick={() => setMissed(null)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+            <div className="layout">
+              <div className="leftcol">
+                {page === "Match centre" ? (
+                  <>
+                    <div
+                      className="matchtabs"
+                      role="group"
+                      aria-label="Match view"
+                    >
+                      {tabs.map((x, i) => {
+                        const Icon = [AudioLines, Layers3, Zap][i];
+                        return (
+                          <button
+                            key={x}
+                            className={tab === x ? "selected" : ""}
+                            aria-pressed={tab === x}
+                            onClick={() => setTab(x)}
+                          >
+                            <Icon size={16} />
+                            {x}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {tab === "Commentary" ? (
+                      <Feed
+                        rows={
+                          feedPause
+                            ? viewedHistory(history, feedPause).filter(
+                                (x) =>
+                                  x.innings ===
+                                  lookup(history, feedPause)?.innings,
+                              )
+                            : group
+                        }
+                        paused={!!feedPause}
+                        toggle={() => setFeedPause(feedPause ? null : seq)}
+                        ask={ask}
+                      />
+                    ) : tab === "Scorecard" ? (
+                      <section className="card">
+                        <div className="cardtitle">
+                          <Layers3 size={20} />
+                          <h2>Scorecard</h2>
+                        </div>
+                        <Scorecard balls={balls} />
+                      </section>
+                    ) : (
+                      <div className="insights">
+                        <ChaseTrend balls={group} inspect={ask} />
+                        <InningsHighlights
+                          roundId={b.roundId}
+                          seq={seq}
+                          event={event}
+                          inspect={ask}
+                        />
+                        <section className="card">
+                          <div className="cardtitle">
+                            <Zap size={21} />
+                            <h2>Key moments</h2>
+                          </div>
+                          {group
+                            .filter((x) => x.wicket || x.batRuns === 6)
+                            .reverse()
+                            .slice(0, 12)
+                            .map((x) => (
+                              <button
+                                className="moment"
+                                key={x.seq}
+                                onClick={() => ask(x.seq)}
+                              >
+                                <Chip b={x} />
+                                <span>
+                                  <b>{x.label} overs</b>
+                                  <small>{x.commentary}</small>
+                                </span>
+                                <ChevronRight size={16} />
+                              </button>
+                            ))}
+                          {!group.some((x) => x.wicket || x.batRuns === 6) && (
+                            <p className="muted">
+                              Wickets and sixes appear here as play unfolds.
+                            </p>
+                          )}
+                        </section>
+                      </div>
+                    )}
+                  </>
+                ) : view ? (
+                  gate
+                ) : page === "Predictions" ? (
+                  <Predict {...predictor} large />
+                ) : (
+                  <Chat
+                    user={user}
+                    login={() => setModal("auth")}
+                    online={status === "Connected"}
+                    event={event}
+                  />
+                )}
+              </div>
+              <aside>
+                <Broadcast
+                  view={view}
+                  head={head}
+                  sync={sync}
+                  live={live}
+                  toggle={() => setView((v) => ({ ...v, paused: !v.paused }))}
+                  step={() =>
+                    setView((v) => ({
+                      ...v,
+                      seq: Math.min(head, v.seq + 1),
+                      paused: true,
+                    }))
+                  }
+                />
+                {page !== "Predictions" &&
+                  (view ? (
+                    <section className="card compact">
+                      <LockLabel />
+                      <p>
+                        Live picks and standings are hidden while you're synced.
+                      </p>
+                    </section>
+                  ) : (
+                    <Predict {...predictor} />
+                  ))}
+                <button className="askcard" onClick={() => ask()}>
+                  <span className="tile purple">
+                    <Sparkles size={21} />
+                  </span>
+                  <span>
+                    <b>Ask the match</b>
+                    <small>Explore the deliveries</small>
+                  </span>
+                  <ArrowUpRight size={17} />
+                </button>
+              </aside>
+            </div>
+          </>
+        ) : (
+          <section className="card empty" role="status">
+            <Activity />
+            <h2>{view ? "Restoring your broadcast" : "Loading match"}</h2>
+            <p>
+              {status === "Service unavailable"
+                ? "Waiting for the match service."
+                : "Fetching the saved match position…"}
+            </p>
+            {view && <button onClick={live}>Go live</button>}
+          </section>
+        )}
+        <footer>
+          <span>
+            <img src="/mark.svg" alt="" /> Krikbuzz Live
+          </span>
+          <small>
+            {apiMode ? "Connected match service" : "Local match simulator"}
+          </small>
+        </footer>
+      </main>
+      <nav className="mobilenav" aria-label="Mobile navigation">
+        {nav.map(([name, Icon]) => (
+          <button
+            key={name}
+            className={page === name ? "active" : ""}
+            onClick={() => openPage(name)}
+          >
+            <Icon size={18} />
+            {name}
+          </button>
+        ))}
+        <button onClick={() => ask()} disabled={!b}>
+          <Sparkles size={18} />
+          Ask
+        </button>
+      </nav>
+      {modal && (
+        <Dialog
+          title={
+            {
+              recap: "While you were away",
+              sync: "Sync your broadcast",
+              ask: "Ask the match",
+              auth: apiMode ? "Fan account" : "Join the demo",
+              account: "Your account",
+            }[modal]
+          }
+          close={() => setModal("")}
+        >
+          {modal === "recap" ? (
+            <div className="stack">
+              <p className="muted">
+                Recovered deliveries in playing order
+                {recovered.length < missed.to - missed.from
+                  ? " · showing the most recent " + recovered.length
+                  : ""}
+                .
+              </p>
+              {recovered.map((x) => (
+                <div key={x.seq} className="moment">
+                  <Chip b={x} />
+                  <span>
+                    <b>
+                      Innings {x.innings} · {x.label}
+                    </b>
+                    <small>{x.commentary}</small>
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : modal === "sync" ? (
+            <Sync
+              balls={syncRows}
+              onSync={(n) => {
+                setView({ seq: n, paused: false });
+                setFeedPause(null);
+                setModal("");
+              }}
+            />
+          ) : modal === "ask" ? (
+            <Ask balls={askRows} />
+          ) : modal === "auth" ? (
+            <Auth
+              done={(u) => {
+                setUser(u);
+                if (!apiMode) save(prefix + "user", u);
+                setModal("");
+              }}
+            />
+          ) : (
+            <div className="stack">
+              <p>
+                Signed in as <b>{user?.name}</b>
+              </p>
+              <button
+                className="primary"
+                onClick={async () => {
+                  try {
+                    if (apiMode) await api("auth/logout", { method: "POST" });
+                    setToken("");
+                    setUser(null);
+                    save(prefix + "user", null);
+                    setModal("");
+                  } catch (e) {
+                    setAuthError(e.message);
+                  }
+                }}
+              >
+                Sign out
+              </button>
+              {authError && <p role="alert">{authError}</p>}
+            </div>
+          )}
+        </Dialog>
+      )}
+    </>
+  );
+}
+function LockLabel() {
+  return (
+    <div className="cardtitle">
+      <Target size={20} />
+      <h2>Over predictor</h2>
+    </div>
+  );
+}

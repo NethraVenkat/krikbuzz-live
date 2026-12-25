@@ -1,0 +1,173 @@
+import { useEffect, useState } from "react";
+import { initialSeq, roundThrough, ballAt, read, save, TICK } from "./match.js";
+export const apiMode = import.meta.env.VITE_MATCH_SOURCE === "api";
+export const prefix = "krikbuzz." + (apiMode ? "api" : "demo") + ".";
+let token = "";
+export async function api(path, { body, method, signal, retry = true } = {}) {
+  const response = await fetch("/api/" + path, {
+    method: method ?? (body ? "POST" : "GET"),
+    credentials: "same-origin",
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal,
+  });
+  if (response.status === 401 && retry && token && !path.startsWith("auth/")) {
+    const renewed = await api("auth/refresh", { method: "POST", retry: false });
+    token = renewed.token;
+    return api(path, { body, method, signal, retry: false });
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok)
+    throw new Error(
+      data.message ||
+        {
+          401: "Please sign in again.",
+          409: "This prediction is locked or already submitted.",
+          422: "This message was blocked by moderation.",
+          429: "Please wait before sending another message.",
+        }[response.status] ||
+        "The match service is unavailable.",
+    );
+  return data;
+}
+export const setToken = (t) => {
+  token = t || "";
+};
+function initEpoch() {
+  let epoch = read(prefix + "epoch", 0);
+  if (!epoch) {
+    epoch = Date.now();
+    save(prefix + "epoch", epoch);
+  }
+  return epoch;
+}
+const epoch = apiMode ? 0 : initEpoch();
+export const demoHead = () =>
+  initialSeq + Math.max(0, Math.floor((Date.now() - epoch) / TICK));
+const cached = () => read(prefix + "cache", []);
+export function useFeed() {
+  const [history, setHistory] = useState(() =>
+    apiMode
+      ? cached()
+      : roundThrough(
+          navigator.onLine ? demoHead() : read(prefix + "head", initialSeq),
+        ),
+  );
+  const [status, setStatus] = useState(
+    navigator.onLine ? (apiMode ? "Connecting" : "Connected") : "Offline",
+  );
+  const [event, setEvent] = useState(null);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let stopped = false,
+      timer,
+      ws,
+      ac = new AbortController();
+    if (!apiMode) {
+      const update = () => {
+        setStatus(navigator.onLine ? "Connected" : "Offline");
+        if (!navigator.onLine) return;
+        const seq = demoHead();
+        setHistory((old) =>
+          old.at(-1)?.seq === seq ? old : roundThrough(seq),
+        );
+        save(prefix + "head", seq);
+      };
+      update();
+      timer = setInterval(update, 250);
+      window.addEventListener("online", update);
+      window.addEventListener("offline", update);
+      return () => {
+        clearInterval(timer);
+        window.removeEventListener("online", update);
+        window.removeEventListener("offline", update);
+      };
+    }
+    let rows = cached();
+    const publish = () => {
+      setHistory([...rows]);
+      const latestRound = rows.at(-1)?.roundId;
+      const position = read(prefix + "view", null)?.seq;
+      const savedRound =
+        position && rows.find((b) => b.seq === position)?.roundId;
+      save(
+        prefix + "cache",
+        rows.filter(
+          (b) => b.roundId === latestRound || b.roundId === savedRound,
+        ),
+      );
+    };
+    const connect = async () => {
+      try {
+        setStatus(navigator.onLine ? "Connecting" : "Offline");
+        const since = rows.at(-1)?.seq ?? 0;
+        const data = await api("matches/demo/balls?since=" + since, {
+          signal: ac.signal,
+        });
+        if (stopped) return;
+        for (const b of data.balls) append(b);
+        publish();
+        const url = new URL("/ws", location.href);
+        url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+        url.searchParams.set("matchId", "demo");
+        url.searchParams.set("since", rows.at(-1)?.seq ?? 0);
+        ws = new WebSocket(url);
+        ws.onopen = () => !stopped && setStatus("Connected");
+        ws.onmessage = ({ data }) => {
+          if (stopped) return;
+          try {
+            const m = JSON.parse(data);
+            if (m.type === "ball") {
+              append(m);
+              publish();
+            } else if (m.type === "commentary") {
+              rows = rows.map((b) =>
+                b.seq === m.seq ? { ...b, commentary: m.commentary } : b,
+              );
+              publish();
+            } else setEvent(m);
+          } catch {
+            ws.close();
+          }
+        };
+        ws.onclose = () => {
+          if (!stopped) {
+            setStatus(navigator.onLine ? "Reconnecting" : "Offline");
+            timer = setTimeout(connect, 1500);
+          }
+        };
+        ws.onerror = () => ws.close();
+      } catch {
+        if (!stopped) {
+          setStatus(navigator.onLine ? "Service unavailable" : "Offline");
+          timer = setTimeout(connect, 3000);
+        }
+      }
+    };
+    function append(b) {
+      const last = rows.at(-1)?.seq ?? 0;
+      if (b.seq <= last) return;
+      if (b.seq !== last + 1) throw Error("Delivery gap");
+      rows.push(b);
+    }
+    connect();
+    return () => {
+      stopped = true;
+      ac.abort();
+      clearTimeout(timer);
+      ws?.close();
+    };
+  }, [retry]);
+  return { history, status, event, reconnect: () => setRetry((v) => v + 1) };
+}
+export function viewedHistory(history, seq) {
+  if (!apiMode) return seq ? roundThrough(seq) : [];
+  const round = history.find((b) => b.seq === seq)?.roundId;
+  return history.filter((b) => b.seq <= seq && b.roundId === round);
+}
+export function lookup(history, seq) {
+  return apiMode ? history.find((x) => x.seq === seq) : ballAt(seq);
+}

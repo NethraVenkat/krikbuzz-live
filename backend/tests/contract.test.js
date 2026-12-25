@@ -1,0 +1,365 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, dirname, basename, resolve } from "node:path";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { WebSocket } from "ws";
+import { buildApp } from "../src/app.js";
+import { config } from "../src/config.js";
+import { launchMongo } from "../scripts/local-mongo.js";
+import { aiService, runWorker } from "../src/ai.js";
+import { createAuth } from "../src/auth.js";
+import { initialSeq, ballAt, bucket, award } from "../../frontend/src/match.js";
+
+let folder,
+  mongo,
+  app,
+  store,
+  advance,
+  url,
+  settings,
+  account,
+  access,
+  cookie,
+  admin;
+const open = async () => {
+  ({ app, store, advance } = await buildApp(settings, {
+    simulate: false,
+    worker: false,
+  }));
+  url = await app.listen({ host: "127.0.0.1", port: 0 });
+};
+const req = (method, path, body, token, extra = {}) =>
+  app.inject({
+    method,
+    url: "/api/" + path,
+    payload: body,
+    headers: {
+      ...(token ? { authorization: "Bearer " + token } : {}),
+      ...extra,
+    },
+  });
+const base = "matches/demo/";
+before(async () => {
+  let uri = process.env.TEST_MONGODB_URI;
+  if (!uri) {
+    folder = await mkdtemp(join(tmpdir(), "krikbuzz-contract-"));
+    mongo = await launchMongo(
+      folder,
+      Number(process.env.TEST_MONGO_PORT || 27318),
+    );
+    uri = mongo.uri;
+  }
+  settings = config({
+    KRIKBUZZ_LOCAL: "1",
+    MONGODB_URI: uri,
+    MONGODB_DB: "krikbuzz_test_" + randomUUID().replaceAll("-", ""),
+  });
+  await open();
+});
+after(async () => {
+  try {
+    if (store && settings.database.startsWith("krikbuzz_test_"))
+      await store.db.dropDatabase();
+  } finally {
+    if (app) await app.close();
+    await mongo?.stop();
+    if (
+      folder &&
+      dirname(resolve(folder)) === resolve(tmpdir()) &&
+      basename(folder).startsWith("krikbuzz-contract-")
+    )
+      await rm(folder, { recursive: true, force: true });
+  }
+});
+test("health, match discovery, bounded replay, validation", async () => {
+  assert.deepEqual((await req("GET", "health")).json(), { status: "ok" });
+  assert.equal((await req("GET", "matches")).json()[0].id, "demo");
+  assert.equal(
+    (await req("GET", base + "balls?since=" + (initialSeq - 2))).json().balls
+      .length,
+    2,
+  );
+  assert.deepEqual(
+    (await req("GET", base + "balls?since=" + initialSeq)).json().balls,
+    [],
+  );
+  assert.equal((await req("GET", base + "balls?since=-1")).statusCode, 400);
+  assert.equal((await req("GET", "matches/missing/balls")).statusCode, 404);
+});
+test("signup, role isolation, refresh and authenticated admin simulation", async () => {
+  const body = {
+    name: "Match fan",
+    email: "fan@example.test",
+    password: "development-only",
+    role: "admin",
+  };
+  const res = await req("POST", "auth/signup", body);
+  assert.equal(res.statusCode, 200, res.body);
+  account = res.json().user;
+  access = res.json().token;
+  cookie = res.headers["set-cookie"].split(";")[0];
+  assert.equal(account.role, "fan");
+  assert.equal((await req("POST", "auth/signup", body)).statusCode, 409);
+  assert.equal(
+    (
+      await req("POST", "auth/login", {
+        email: body.email,
+        password: "wrong-password",
+      })
+    ).statusCode,
+    401,
+  );
+  assert.equal((await req("POST", "auth/login", body)).statusCode, 200);
+  const renewed = await req("POST", "auth/refresh", undefined, null, {
+    cookie,
+  });
+  assert.equal(renewed.statusCode, 200);
+  access = renewed.json().token;
+  cookie = renewed.headers["set-cookie"].split(";")[0];
+  assert.equal((await req("POST", base + "simulate")).statusCode, 401);
+  assert.equal(
+    (await req("POST", base + "simulate", {}, access)).statusCode,
+    403,
+  );
+  const reg = await req("POST", "auth/signup", {
+    name: "Operator",
+    email: "operator@example.test",
+    password: "private-test",
+  });
+  admin = reg.json().token;
+  await store.db
+    .collection("profiles")
+    .updateOne({ _id: reg.json().user.id }, { $set: { role: "admin" } });
+  assert.equal(
+    (await req("POST", base + "simulate", {}, admin)).json().ball.seq,
+    initialSeq + 1,
+  );
+});
+test("Ask is bounded to the selected delivery and refuses absent facts", async () => {
+  const ask = async (seq) =>
+    (
+      await req("POST", base + "ask", {
+        question: "Who is at the crease?",
+        asOfSeq: seq,
+      })
+    ).json().answer;
+  assert.match(await ask(initialSeq), /Arjun Rao/);
+  assert.doesNotMatch(await ask(initialSeq + 1), /Arjun Rao/);
+  assert.match(
+    (
+      await req("POST", base + "ask", { question: "What is the wind speed?" })
+    ).json().answer,
+    /cannot answer/,
+  );
+  assert.equal(
+    (
+      await req("POST", base + "ask", {
+        question: "Who is at the crease?",
+        asOfSeq: 999999,
+      })
+    ).statusCode,
+    400,
+  );
+});
+test("prediction concurrency, deadline, settlement and ranking", async () => {
+  const pick = { innings: 2, over: 16, bucket: "6-10" };
+  const both = await Promise.all([
+    req("POST", base + "predictions", pick, access),
+    req("POST", base + "predictions", pick, access),
+  ]);
+  assert.deepEqual(both.map((x) => x.statusCode).sort(), [201, 409]);
+  let b = ballAt((await store.head()).seq);
+  while (b.over < 16) b = await advance(true);
+  assert.equal(
+    (await req("POST", base + "predictions", pick, admin)).statusCode,
+    409,
+  );
+  while (b.scoreAfter.legalBalls < 96) b = await advance(true);
+  const mine = (
+    await req("GET", base + "predictions/mine", undefined, access)
+  ).json().predictions;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].status, "scored");
+  assert.equal(mine[0].points, award("6-10", bucket(mine[0].actualRuns)));
+  assert.equal(
+    (await req("GET", base + "leaderboard")).json().leaderboard[0].points,
+    mine[0].points,
+  );
+});
+test("unapproved chat stays private and rolling admission caps concurrent sends", async () => {
+  assert.equal(
+    (await req("POST", base + "chat", { text: "you idiot" }, admin)).statusCode,
+    422,
+  );
+  const res = await Promise.all(
+    Array.from({ length: 6 }, (_, i) =>
+      req("POST", base + "chat", { text: "Nice over " + i }, access),
+    ),
+  );
+  assert.deepEqual(
+    res.map((r) => r.statusCode).sort(),
+    [201, 201, 201, 201, 201, 429],
+  );
+  assert.equal((await req("GET", base + "chat")).json().messages.length, 5);
+});
+test("native sockets recover the exact gap before live delivery, including rollover", async () => {
+  const since = (await store.head()).seq;
+  const delivered = [];
+  const ws = new WebSocket(
+    url.replace("http:", "ws:") + "/ws?matchId=demo&since=" + (since - 4),
+  );
+  ws.on("message", (raw) => {
+    const b = JSON.parse(raw);
+    if (b.type === "ball") delivered.push(b.seq);
+  });
+  try {
+    await once(ws, "open");
+    let b;
+    do {
+      b = await advance(true);
+    } while (b.roundId === 1);
+    const deadline = Date.now() + 5000;
+    while (delivered.at(-1) !== b.seq && Date.now() < deadline) await delay(20);
+    const logs = (await req("GET", base + "balls?since=" + (since - 4))).json()
+      .balls;
+    assert.deepEqual(
+      delivered,
+      logs.map((x) => x.seq),
+    );
+  } finally {
+    ws.terminate();
+  }
+});
+test("restart preserves match cursor, profiles, messages and revocation", async () => {
+  const head = (await store.head()).seq;
+  await app.close();
+  await open();
+  assert.equal((await store.head()).seq, head);
+  assert.equal((await req("GET", base + "chat")).json().messages.length, 5);
+  assert.equal(
+    (await req("GET", base + "predictions/mine", undefined, access)).statusCode,
+    200,
+  );
+  await req("POST", "auth/logout", undefined, access, { cookie });
+  assert.equal(
+    (await req("GET", base + "predictions/mine", undefined, access)).statusCode,
+    401,
+  );
+});
+
+test("provider-backed signup uses Firebase identity and Atlas-owned roles", async (t) => {
+  const auth = createAuth(store.db, {
+    localAuth: false,
+    projectId: "fixture-project",
+    firebaseKey: "fixture-web-key",
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) });
+    return Response.json({
+      localId: "firebase-test-user",
+      idToken: "issued-id",
+      refreshToken: "issued-refresh",
+    });
+  });
+  try {
+    const result = await auth.authenticate(true, {
+      email: "firebase@example.test",
+      password: "fixture-password",
+      name: "Firebase fan",
+    });
+    assert.equal(result.user.role, "fan");
+    assert.equal(result.user.id, "firebase-test-user");
+    assert.equal(result.token, "issued-id");
+    assert.match(calls[0].url, /accounts:signUp/);
+    assert.equal(calls[0].body.returnSecureToken, true);
+    const p = await store.db
+      .collection("profiles")
+      .findOne({ _id: result.user.id });
+    assert.equal(p.hash, undefined);
+    assert.equal(p.password, undefined);
+  } finally {
+    await auth.close();
+  }
+});
+test("queued commentary can stall while balls continue; summaries obey the visible round", async () => {
+  const hold = Promise.withResolvers(),
+    entered = Promise.withResolvers();
+  const real = aiService({});
+  const mock = {
+    ...real,
+    enabled: true,
+    async commentary(b) {
+      entered.resolve();
+      await hold.promise;
+      return b.commentary;
+    },
+  };
+  store.generateCommentary = true;
+  const first = await advance(true);
+  const stop = runWorker(store, mock, () => {}, app.log);
+  try {
+    await Promise.race([
+      entered.promise,
+      delay(8500, undefined, { ref: false }).then(() => {
+        throw Error("Worker did not claim job");
+      }),
+    ]);
+    const next = await advance(true);
+    assert.equal(next.seq, first.seq + 1);
+    assert.equal(
+      (await store.ball(first.seq)).commentarySource,
+      "score-engine",
+    );
+    hold.resolve();
+    const deadline = Date.now() + 8500;
+    while (
+      (await store.ball(first.seq)).commentarySource !== "gemini" &&
+      Date.now() < deadline
+    )
+      await delay(50);
+    assert.equal((await store.ball(first.seq)).commentarySource, "gemini");
+    const summaries = (
+      await req("GET", base + "summaries?asOfSeq=" + initialSeq)
+    ).json().summaries;
+    assert.equal(summaries.length, 1);
+    assert.equal(summaries[0].highlights.length, 3);
+    assert.deepEqual(
+      (await req("GET", base + "summaries?asOfSeq=2")).json().summaries,
+      [],
+    );
+  } finally {
+    hold.resolve();
+    await stop();
+    store.generateCommentary = false;
+  }
+});
+
+test("a second gateway repairs a missed ball signal using persisted deliveries", async () => {
+  const replica = await buildApp(settings, { simulate: false, worker: false });
+  let socket;
+  try {
+    const origin = await replica.app.listen({ host: "127.0.0.1", port: 0 });
+    const head = (await store.head()).seq;
+    socket = new WebSocket(
+      origin.replace("http:", "ws:") + "/ws?matchId=demo&since=" + head,
+    );
+    const observed = once(socket, "message");
+    await once(socket, "open");
+    const ball = await advance(true);
+    const [payload] = await Promise.race([
+      observed,
+      delay(5000, undefined, { ref: false }).then(() => {
+        throw Error("Missing cross-gateway ball");
+      }),
+    ]);
+    assert.equal(JSON.parse(payload).seq, ball.seq);
+  } finally {
+    socket?.terminate();
+    await replica.app.close();
+  }
+});
