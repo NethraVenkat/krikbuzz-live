@@ -109,6 +109,10 @@ export async function buildApp(settings, options = {}) {
       return { token: result.token, user: result.user };
     }
     app.get("/api/health", async () => ({ status: "ok" }));
+    app.get("/api/version", async () => ({
+      revision: process.env.RENDER_GIT_COMMIT || "local",
+      authVerification: "firebase-public-keys",
+    }));
     for (const signup of [false, true]) {
       const fields = signup
         ? { ...credentials, name: str(1, 60) }
