@@ -34,7 +34,7 @@ Connect this repository to Render as a Docker web service, or use its Blueprint.
 | `MONGODB_DB` | `krikbuzz` |
 | `FIREBASE_PROJECT_ID` | Firebase project ID |
 | `FIREBASE_WEB_API_KEY` | Firebase web API key for the same project |
-| `GOOGLE_APPLICATION_CREDENTIALS` | `/etc/secrets/firebase-admin.json`, uploaded as a Render secret file |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Optional path to a Firebase Admin service-account file |
 | `FIREBASE_ADMIN_JSON` | Alternative to the secret file, the complete service-account JSON stored as a secret environment variable |
 | `GEMINI_API_KEY` | Server-side Gemini key |
 | `GEMINI_MODEL` | A model enabled for the Gemini project |
@@ -42,6 +42,8 @@ Connect this repository to Render as a Docker web service, or use its Blueprint.
 Enable Firebase Email/Password sign-in and allow the hosting region’s outbound addresses in Atlas. Set the health-check path to `/api/health`. Render’s free service may pause when idle.
 
 The Firebase Admin service account must belong to the same project as the web API key. When using `FIREBASE_ADMIN_JSON`, the backend reads it directly and does not need the credential file. Never commit service-account keys or put them in frontend variables.
+
+Without an Admin service account, the backend verifies Firebase ID tokens using public signing keys, checks the account with Firebase, and records app logout revocations in MongoDB. A service account enables Firebase-wide refresh-token revocation on logout.
 
 ## Verify
 

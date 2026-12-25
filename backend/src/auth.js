@@ -6,6 +6,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
+import { existsSync } from "node:fs";
 import {
   applicationDefault,
   cert,
@@ -44,6 +45,9 @@ export function createAuth(db, settings) {
   const profiles = db.collection("profiles"),
     sessions = db.collection("sessions");
   const local = settings.localAuth;
+  const privileged = !!settings.firebaseAdminJson ||
+    !!(process.env.GOOGLE_APPLICATION_CREDENTIALS &&
+      existsSync(process.env.GOOGLE_APPLICATION_CREDENTIALS));
   const app = local
     ? null
     : initializeApp(
@@ -51,6 +55,49 @@ export function createAuth(db, settings) {
         "krikbuzz-" + randomUUID(),
       );
   const admin = app && getAuth(app);
+  const revocations = db.collection("authRevocations");
+  async function verifyFirebase(token) {
+    let decoded;
+    try {
+      decoded = await admin.verifyIdToken(token, privileged);
+    } catch (e) {
+      if (e.code === "auth/id-token-expired" ||
+          e.code === "auth/id-token-revoked" ||
+          e.code === "auth/argument-error" ||
+          e.code === "auth/user-not-found" ||
+          e.code === "auth/user-disabled")
+        throw fail(401, "Invalid or expired session.");
+      throw fail(503, "Authentication verification is temporarily unavailable.");
+    }
+    if (!privileged) {
+      let response;
+      try {
+        response = await fetch(
+          "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" +
+            encodeURIComponent(settings.firebaseKey),
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ idToken: token }),
+            signal: AbortSignal.timeout(8000),
+          },
+        );
+      } catch {
+        throw fail(503, "Authentication verification is temporarily unavailable.");
+      }
+      if (response.status >= 500)
+        throw fail(503, "Authentication verification is temporarily unavailable.");
+      if (!response.ok) throw fail(401, "Invalid or expired session.");
+      const account = (await response.json()).users?.[0];
+      if (!account || account.localId !== decoded.uid || account.disabled ||
+          (account.validSince && decoded.auth_time < Number(account.validSince)))
+        throw fail(401, "Invalid or expired session.");
+    }
+    const revoked = await revocations.findOne({ _id: decoded.uid });
+    if (revoked && decoded.auth_time <= revoked.through)
+      throw fail(401, "Invalid or expired session.");
+    return decoded;
+  }
   async function provider(url, data, form = false) {
     let res;
     try {
@@ -174,20 +221,7 @@ export function createAuth(db, settings) {
             accessExpires: { $gt: new Date() },
           })
         )?.uid;
-      else {
-        try {
-          uid = (await admin.verifyIdToken(token, true)).uid;
-        } catch (e) {
-          if (e.code === "auth/id-token-expired" ||
-              e.code === "auth/id-token-revoked" ||
-              e.code === "auth/argument-error" ||
-              e.code === "auth/user-not-found" ||
-              e.code === "auth/user-disabled") {
-            throw fail(401, "Invalid or expired session.");
-          }
-          throw fail(503, "Authentication verification is temporarily unavailable.");
-        }
-      }
+      else uid = (await verifyFirebase(token)).uid;
       const p = uid && (await profiles.findOne({ _id: uid }));
       if (!p) throw fail(401, "Invalid or expired session.");
       return safeUser(p);
@@ -216,8 +250,13 @@ export function createAuth(db, settings) {
     async logout(value, token) {
       if (local && value) await sessions.deleteOne({ _id: digest(value) });
       else if (!local && token) {
-        const u = await this.verify(token);
-        await admin.revokeRefreshTokens(u.id);
+        const decoded = await verifyFirebase(token);
+        await revocations.updateOne(
+          { _id: decoded.uid },
+          { $max: { through: Math.floor(Date.now() / 1000) } },
+          { upsert: true },
+        );
+        if (privileged) await admin.revokeRefreshTokens(decoded.uid);
       }
     },
     async close() {
