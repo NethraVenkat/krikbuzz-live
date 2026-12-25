@@ -10,6 +10,7 @@ export function config(env = process.env) {
     database: env.MONGODB_DB || "krikbuzz",
     firebaseKey: env.FIREBASE_WEB_API_KEY,
     projectId: env.FIREBASE_PROJECT_ID,
+    firebaseAdminJson: env.FIREBASE_ADMIN_JSON,
     geminiKey: env.GEMINI_API_KEY,
     model: env.GEMINI_MODEL || "gemini-2.5-flash",
     redisUrl: env.REDIS_URL,

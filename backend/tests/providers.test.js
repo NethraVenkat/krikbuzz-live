@@ -1,8 +1,38 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { aiService } from "../src/ai.js";
+import { firebaseCredential } from "../src/auth.js";
+import { generateKeyPairSync } from "node:crypto";
 import { roundThrough, initialSeq } from "../../frontend/src/match.js";
 const rows = roundThrough(initialSeq).filter((b) => b.innings === 2);
+test("Firebase credentials reject invalid JSON and mismatched projects", () => {
+  assert.throws(
+    () => firebaseCredential({ projectId: "test", firebaseAdminJson: "{" }),
+    /FIREBASE_ADMIN_JSON/,
+  );
+  assert.throws(
+    () => firebaseCredential({
+      projectId: "test",
+      firebaseAdminJson: JSON.stringify({
+        type: "service_account", project_id: "other",
+        client_email: "service@example.test", private_key: "invalid",
+      }),
+    }),
+    /FIREBASE_ADMIN_JSON/,
+  );
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+  const credential = firebaseCredential({
+    projectId: "test",
+    firebaseAdminJson: JSON.stringify({
+      type: "service_account", project_id: "test",
+      client_email: "service@example.test", private_key: privateKey,
+    }),
+  });
+  assert.equal(typeof credential.getAccessToken, "function");
+});
 test("Gemini requests constrain outputs to permitted facts and fail closed", async (t) => {
   const ai = aiService({ geminiKey: "fixture", model: "test-model" });
   let selected = "scorer";

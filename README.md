@@ -35,10 +35,13 @@ Connect this repository to Render as a Docker web service, or use its Blueprint.
 | `FIREBASE_PROJECT_ID` | Firebase project ID |
 | `FIREBASE_WEB_API_KEY` | Firebase web API key for the same project |
 | `GOOGLE_APPLICATION_CREDENTIALS` | `/etc/secrets/firebase-admin.json`, uploaded as a Render secret file |
+| `FIREBASE_ADMIN_JSON` | Alternative to the secret file, the complete service-account JSON stored as a secret environment variable |
 | `GEMINI_API_KEY` | Server-side Gemini key |
 | `GEMINI_MODEL` | A model enabled for the Gemini project |
 
 Enable Firebase Email/Password sign-in and allow the hosting region’s outbound addresses in Atlas. Set the health-check path to `/api/health`. Render’s free service may pause when idle.
+
+The Firebase Admin service account must belong to the same project as the web API key. When using `FIREBASE_ADMIN_JSON`, the backend reads it directly and does not need the credential file. Never commit service-account keys or put them in frontend variables.
 
 ## Verify
 

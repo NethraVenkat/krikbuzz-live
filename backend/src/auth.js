@@ -8,6 +8,7 @@ import {
 import { promisify } from "node:util";
 import {
   applicationDefault,
+  cert,
   initializeApp,
   deleteApp,
 } from "firebase-admin/app";
@@ -22,6 +23,23 @@ const safeUser = (p) => ({
   role: p.role,
 });
 
+export function firebaseCredential(settings) {
+  if (!settings.firebaseAdminJson) return applicationDefault();
+  let account;
+  try {
+    account = JSON.parse(settings.firebaseAdminJson);
+    if (
+      account.type !== "service_account" ||
+      !account.client_email ||
+      !account.private_key ||
+      account.project_id !== settings.projectId
+    ) throw Error();
+    return cert(account);
+  } catch {
+    throw Error("FIREBASE_ADMIN_JSON must be a valid service account for FIREBASE_PROJECT_ID.");
+  }
+}
+
 export function createAuth(db, settings) {
   const profiles = db.collection("profiles"),
     sessions = db.collection("sessions");
@@ -29,7 +47,7 @@ export function createAuth(db, settings) {
   const app = local
     ? null
     : initializeApp(
-        { credential: applicationDefault(), projectId: settings.projectId },
+        { credential: firebaseCredential(settings), projectId: settings.projectId },
         "krikbuzz-" + randomUUID(),
       );
   const admin = app && getAuth(app);
@@ -159,8 +177,15 @@ export function createAuth(db, settings) {
       else {
         try {
           uid = (await admin.verifyIdToken(token, true)).uid;
-        } catch {
-          throw fail(401, "Invalid or expired session.");
+        } catch (e) {
+          if (e.code === "auth/id-token-expired" ||
+              e.code === "auth/id-token-revoked" ||
+              e.code === "auth/argument-error" ||
+              e.code === "auth/user-not-found" ||
+              e.code === "auth/user-disabled") {
+            throw fail(401, "Invalid or expired session.");
+          }
+          throw fail(503, "Authentication verification is temporarily unavailable.");
         }
       }
       const p = uid && (await profiles.findOne({ _id: uid }));
