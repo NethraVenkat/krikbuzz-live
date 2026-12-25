@@ -2,7 +2,20 @@
 
 A live cricket match centre with a mobile scorecard, ball-by-ball updates, next-over predictions, fan chat, and **My Broadcast**. My Broadcast lets fans align the match centre with a delayed stream and explore the score as of the last delivery they saw.
 
-The public `demo` match simulates T20 deliveries. Production uses Firebase Authentication for accounts, MongoDB Atlas for persistence, and Gemini for commentary, match questions, and chat moderation.
+The public `demo` match simulates T20 deliveries. An optional Sportmonks connection adds a separate real T20 feed. Production uses Firebase Authentication for accounts, MongoDB Atlas for persistence, and Gemini for commentary, match questions, and chat moderation.
+
+## Real cricket data
+
+Sportmonks was selected for its documented [fixture ball includes](https://docs.sportmonks.com/v2/cricket-api/relationships/scoreboards) and [sample response](https://docs.sportmonks.com/v2/cricket-api/demo-response-files). Coverage and access depend on the [provider plan](https://www.sportmonks.com/cricket-api/). Check that the plan includes the leagues and ball data you need before purchasing.
+
+1. Create a [Sportmonks account](https://my.sportmonks.com/register) and obtain a Cricket API token with ball-by-ball access.
+2. In the backend environment or Render’s secret environment variables, set `SPORTMONKS_API_TOKEN`. Never put it in a frontend variable or commit it.
+3. Optionally set `SPORTMONKS_FIXTURE_ID` to a numeric T20 fixture ID. Without it, the service discovers a covered live T20 and rotates to another after completion. A pinned fixture remains pinned.
+4. Restart the backend. `GET /api/matches` lists `live` when verified deliveries are available. Select the provider match in the web interface. The demo remains available separately.
+
+The server polls Sportmonks every 3.5 seconds, persists reconciled deliveries, and broadcasts them over `/ws?matchId=live&since=N`. Upstream delivery latency and polling mean end-to-end updates can exceed one second. The WebSocket hub distributes a ball once it is stored. Provider quotas and coverage apply.
+
+This adapter supports ordinary two-innings T20 fixtures. It pauses on inconsistent totals, historical corrections, revised targets, or super overs. The last verified score remains visible while the feed is delayed. Historical corrections require operator reconciliation before resuming. No live data is shown until a valid token and covered fixture are available.
 
 ## Run locally
 

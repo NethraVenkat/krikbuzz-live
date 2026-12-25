@@ -159,7 +159,10 @@ export function batters(balls) {
     p.balls += Number(b.legal);
     p.fours += Number(b.batRuns === 4);
     p.sixes += Number(b.batRuns === 6);
-    p.out ||= b.wicket;
+    if (b.wicket) {
+      const dismissed = result.get(b.outName || b.striker);
+      if (dismissed) dismissed.out = true;
+    }
   }
   return [...result.values()];
 }

@@ -10,7 +10,7 @@ export async function createHub(server, store, settings, log) {
   });
   const clients = new Map(),
     instance = randomUUID(),
-    channel = "krikbuzz:" + store.db.databaseName + ":demo";
+    channel = "krikbuzz:" + store.db.databaseName + ":" + store.matchId;
   let cursor = (await store.head()).seq,
     stopped = false,
     active,
@@ -107,10 +107,12 @@ export async function createHub(server, store, settings, log) {
   async function upgrade(req, socket, buffer) {
     try {
       const url = new URL(req.url, "http://localhost");
-      let code =
-        url.pathname !== "/ws" || url.searchParams.get("matchId") !== "demo"
-          ? 404
-          : 0;
+      if (
+        url.pathname !== "/ws" ||
+        url.searchParams.get("matchId") !== store.matchId
+      )
+        return;
+      let code = 0;
       const raw = url.searchParams.get("since") ?? "0",
         since = Number(raw);
       if (!/^\d+$/.test(raw) || !Number.isSafeInteger(since)) code = 400;

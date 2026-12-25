@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 import { initialSeq, roundThrough, ballAt, read, save, TICK } from "./match.js";
 export const apiMode = import.meta.env.VITE_MATCH_SOURCE === "api";
-export const prefix = "krikbuzz." + (apiMode ? "api" : "demo") + ".";
+let activeMatch = "demo";
+export let prefix = "krikbuzz." + (apiMode ? "api" : "demo") + ".";
+export function selectMatch(id) {
+  activeMatch = id === "live" ? "live" : "demo";
+  prefix = "krikbuzz." + (apiMode ? "api." + activeMatch : "demo") + ".";
+}
 let token = "";
 export async function api(path, { body, method, signal, retry = true } = {}) {
+  path = path.replace(/^matches\/demo\//, "matches/" + activeMatch + "/");
   const response = await fetch("/api/" + path, {
     method: method ?? (body ? "POST" : "GET"),
     credentials: "same-origin",
@@ -60,6 +66,7 @@ export function useFeed() {
     navigator.onLine ? (apiMode ? "Connecting" : "Connected") : "Offline",
   );
   const [event, setEvent] = useState(null);
+  const [sourceStatus, setSourceStatus] = useState(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let stopped = false,
@@ -112,7 +119,7 @@ export function useFeed() {
         publish();
         const url = new URL("/ws", location.href);
         url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-        url.searchParams.set("matchId", "demo");
+        url.searchParams.set("matchId", activeMatch);
         url.searchParams.set("since", rows.at(-1)?.seq ?? 0);
         ws = new WebSocket(url);
         ws.onopen = () => !stopped && setStatus("Connected");
@@ -128,7 +135,8 @@ export function useFeed() {
                 b.seq === m.seq ? { ...b, commentary: m.commentary } : b,
               );
               publish();
-            } else setEvent(m);
+            } else if (m.type === "source-status") setSourceStatus(m.status);
+            else setEvent(m);
           } catch {
             ws.close();
           }
@@ -161,7 +169,13 @@ export function useFeed() {
       ws?.close();
     };
   }, [retry]);
-  return { history, status, event, reconnect: () => setRetry((v) => v + 1) };
+  return {
+    history,
+    status,
+    event,
+    sourceStatus,
+    reconnect: () => setRetry((v) => v + 1),
+  };
 }
 export function viewedHistory(history, seq) {
   if (!apiMode) return seq ? roundThrough(seq) : [];

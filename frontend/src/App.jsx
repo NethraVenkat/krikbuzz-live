@@ -31,6 +31,7 @@ import {
   apiMode,
   api,
   setToken,
+  selectMatch,
 } from "./transport.js";
 import {
   Ask,
@@ -118,7 +119,7 @@ function Hero({ b, view, group }) {
     s = b.scoreAfter;
   const recent = group.filter((x) => x.over === b.over);
   const done =
-    s.legalBalls === 120 ||
+    s.legalBalls >= 120 ||
     s.wickets === 10 ||
     (b.target > 0 && s.runs >= b.target);
   return (
@@ -129,7 +130,9 @@ function Hero({ b, view, group }) {
             <i />
             {view ? "MY BROADCAST" : "LIVE MATCH"}
           </span>
-          <span>Simulated T20</span>
+          <span>
+            {b.source === "sportmonks" ? "Sportmonks · T20" : "Simulated T20"}
+          </span>
           <span className="dotsep">·</span>
           <span>Innings {b.innings}</span>
         </div>
@@ -138,7 +141,7 @@ function Hero({ b, view, group }) {
             {b.team === "MUM" ? <Zap size={26} /> : <Flag size={25} />}
           </span>
           <h2>
-            {team?.city} {team?.name}
+            {b.teamName || [team?.city, team?.name].filter(Boolean).join(" ")}
           </h2>
         </div>
         <div className="score">
@@ -164,7 +167,9 @@ function Hero({ b, view, group }) {
               : "Setting the target"}
         </div>
         <div className="opponent">
-          vs {b.team === "MUM" ? "Bengaluru Blaze" : "Mumbai Mavericks"}{" "}
+          vs{" "}
+          {b.opponentName ||
+            (b.team === "MUM" ? "Bengaluru Blaze" : "Mumbai Mavericks")}{" "}
           {b.target > 0 && (
             <>
               <span>•</span> Target {b.target}
@@ -269,7 +274,39 @@ function Feed({ rows, ask, paused, toggle }) {
   );
 }
 export default function App() {
-  const { history, status, event, reconnect } = useFeed(),
+  const [matches, setMatches] = useState(apiMode ? null : []);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!apiMode) return;
+    let active = true;
+    api("matches")
+      .then((rows) => {
+        if (!active) return;
+        const requested = new URLSearchParams(location.search).get("match");
+        const selected = rows.find((m) => m.id === requested) || rows[0];
+        selectMatch(selected?.id);
+        setMatches(rows);
+        setError("");
+      })
+      .catch((e) => active && setError(e.message));
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+  if (matches === null)
+    return (
+      <main className="card empty" role="status">
+        {error || "Loading matches…"}
+        {error && (
+          <button onClick={() => setAttempt((n) => n + 1)}>Retry</button>
+        )}
+      </main>
+    );
+  return <MatchCentre matches={matches} />;
+}
+function MatchCentre({ matches }) {
+  const { history, status, event, sourceStatus, reconnect } = useFeed(),
     head = history.at(-1)?.seq ?? 0;
   const [view, setView] = useState(() => read(prefix + "view", null)),
     [page, setPage] = useState("Match centre"),
@@ -297,6 +334,8 @@ export default function App() {
     }
   }, [head, status, !!view]);
   const seq = view?.seq ?? head;
+  const liveMetadata = matches.find((m) => m.id === "live");
+  const providerStatus = sourceStatus || liveMetadata?.status;
   const balls = useMemo(() => viewedHistory(history, seq), [seq, history]),
     b = balls.at(-1),
     group = b ? balls.filter((x) => x.innings === b.innings) : [];
@@ -350,6 +389,12 @@ export default function App() {
     login: () => setModal("auth"),
     event,
     online: status === "Connected",
+    available:
+      !b?.source ||
+      (providerStatus === "live" &&
+        b.over < 20 &&
+        b.scoreAfter.wickets < 10 &&
+        (!b.target || b.scoreAfter.runs < b.target)),
   };
   const gate = <Gate live={live} />;
   const recovered =
@@ -413,7 +458,7 @@ export default function App() {
         <div className="breadcrumb">
           <span>Cricket</span>
           <ChevronRight size={13} />
-          <span>Premier T20</span>
+          <span>T20</span>
           <ChevronRight size={13} />
           <b>{page}</b>
         </div>
@@ -421,9 +466,35 @@ export default function App() {
           <div>
             <h1>{page}</h1>
             <p>
-              <MapPin size={14} /> Wankhede Stadium, Mumbai <span>·</span> T20
-              demonstration
+              <MapPin size={14} />{" "}
+              {b?.matchName || "Mumbai Mavericks vs Bengaluru Blaze"}{" "}
+              <span>·</span>
+              {b?.source === "sportmonks" ? "Provider feed" : "Simulation"}
             </p>
+            {matches.length > 1 && (
+              <select
+                aria-label="Select match"
+                value={
+                  matches.find(
+                    (m) =>
+                      m.id ===
+                      new URLSearchParams(location.search).get("match"),
+                  )?.id || matches[0].id
+                }
+                onChange={(e) => {
+                  const url = new URL(location.href);
+                  url.searchParams.set("match", e.target.value);
+                  location.assign(url);
+                }}
+              >
+                {matches.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} ·{" "}
+                    {m.source === "sportmonks" ? m.status : "Simulation"}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <span
             className={"status " + (status !== "Connected" ? "warning" : "")}
@@ -441,6 +512,11 @@ export default function App() {
             <WifiOff size={16} />
             {status === "Offline" ? "Offline · showing saved score" : status}
             {apiMode && <button onClick={reconnect}>Retry</button>}
+          </div>
+        )}
+        {b?.source === "sportmonks" && providerStatus === "stale" && (
+          <div className="notice" role="status">
+            Provider feed delayed · showing the last verified score.
           </div>
         )}
         {b ? (

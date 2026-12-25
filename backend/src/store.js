@@ -6,10 +6,10 @@ export function fail(statusCode, message) {
   return Object.assign(new Error(message), { statusCode });
 }
 const publicFields = { _id: 0 };
-const matchId = "demo";
 
 export class MatchStore {
   constructor(uri, database, generateCommentary = true) {
+    this.matchId = "demo";
     this.generateCommentary = generateCommentary;
     this.client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
     this.db = this.client.db(database);
@@ -51,7 +51,7 @@ export class MatchStore {
         await db
           .collection("matches")
           .insertOne(
-            { _id: matchId, seq: seed, nextDue: now + 2500, revision: 0 },
+            { _id: this.matchId, seq: seed, nextDue: now + 2500, revision: 0 },
             { session },
           );
         await db.collection("balls").insertMany(balls, { session });
@@ -71,7 +71,7 @@ export class MatchStore {
   delivery(seq, now) {
     return {
       ...ballAt(seq),
-      matchId,
+      matchId: this.matchId,
       type: "ball",
       recordedAt: new Date(now).toISOString(),
       commentarySource: "score-engine",
@@ -79,17 +79,24 @@ export class MatchStore {
   }
   job(ball) {
     return {
-      _id: ball.seq,
+      _id: this.matchId === "demo" ? ball.seq : this.matchId + ":" + ball.seq,
+      matchId: this.matchId,
       seq: ball.seq,
       availableAt: new Date(0),
       attempts: 0,
     };
   }
   summaryJob(ball) {
-    return { ...this.job(ball), _id: "summary:" + ball.seq, kind: "summary" };
+    return {
+      ...this.job(ball),
+      _id: "summary:" + this.matchId + ":" + ball.seq,
+      kind: "summary",
+    };
   }
   head(session) {
-    return this.db.collection("matches").findOne({ _id: matchId }, { session });
+    return this.db
+      .collection("matches")
+      .findOne({ _id: this.matchId }, { session });
   }
   transaction(fn) {
     return this.client.withSession((session) =>
@@ -104,7 +111,7 @@ export class MatchStore {
     return this.db
       .collection("balls")
       .find(
-        { matchId, seq: { $gt: since, $lte: until } },
+        { matchId: this.matchId, seq: { $gt: since, $lte: until } },
         { projection: publicFields },
       )
       .sort({ seq: 1 });
@@ -112,13 +119,13 @@ export class MatchStore {
   ball(seq) {
     return this.db
       .collection("balls")
-      .findOne({ matchId, seq }, { projection: publicFields });
+      .findOne({ matchId: this.matchId, seq }, { projection: publicFields });
   }
   async snapshot() {
     const { seq } = await this.head();
     const b = await this.ball(seq);
     return {
-      id: matchId,
+      id: this.matchId,
       name: "Mumbai Mavericks vs Bengaluru Blaze",
       status: "live",
       seq,
@@ -146,7 +153,7 @@ export class MatchStore {
       const previous = await this.db
         .collection("matches")
         .findOneAndUpdate(
-          { _id: matchId, ...(force ? {} : { nextDue: { $lte: now } }) },
+          { _id: this.matchId, ...(force ? {} : { nextDue: { $lte: now } }) },
           { $inc: { seq: 1, revision: 1 }, $set: { nextDue: now + 2200 } },
           { session, returnDocument: "before" },
         );
@@ -157,7 +164,11 @@ export class MatchStore {
         await this.db.collection("jobs").insertOne(this.job(ball), { session });
       const overDone = ball.legal && ball.scoreAfter.legalBalls % 6 === 0;
       const inningsDone = ballAt(ball.seq + 1).innings !== ball.innings;
-      const base = { matchId, roundId: ball.roundId, innings: ball.innings };
+      const base = {
+        matchId: this.matchId,
+        roundId: ball.roundId,
+        innings: ball.innings,
+      };
       if (overDone) {
         const [total] = await this.db
           .collection("balls")
@@ -171,19 +182,17 @@ export class MatchStore {
           .toArray();
         const actual = bucket(total.runs);
         for (const pick of ["0-5", "6-10", "11+"])
-          await this.db
-            .collection("predictions")
-            .updateMany(
-              { ...base, over: ball.over, bucket: pick, status: "pending" },
-              {
-                $set: {
-                  status: "scored",
-                  actualRuns: total.runs,
-                  points: award(pick, actual),
-                },
+          await this.db.collection("predictions").updateMany(
+            { ...base, over: ball.over, bucket: pick, status: "pending" },
+            {
+              $set: {
+                status: "scored",
+                actualRuns: total.runs,
+                points: award(pick, actual),
               },
-              { session },
-            );
+            },
+            { session },
+          );
       }
       if (inningsDone)
         await this.db
@@ -206,11 +215,18 @@ export class MatchStore {
         const head = await this.db
           .collection("matches")
           .findOneAndUpdate(
-            { _id: matchId },
+            { _id: this.matchId },
             { $inc: { revision: 1 } },
             { session, returnDocument: "after" },
           );
-        const target = this.target(ballAt(head.seq));
+        if (
+          this.matchId !== "demo" &&
+          (head.sourceStatus !== "live" ||
+            !head.checkedAt ||
+            Date.now() - new Date(head.checkedAt).getTime() > 15000)
+        )
+          throw fail(409, "The provider feed is not currently live.");
+        const target = this.target(await this.ball(head.seq));
         if (
           !target ||
           target.innings !== input.innings ||
@@ -219,7 +235,7 @@ export class MatchStore {
         )
           throw fail(409, "This over is locked or unavailable.");
         const row = {
-          matchId,
+          matchId: this.matchId,
           ...target,
           userId: user.id,
           name: user.name,
@@ -242,7 +258,11 @@ export class MatchStore {
     return this.db
       .collection("predictions")
       .find(
-        { matchId, userId, roundId: ballAt(h.seq).roundId },
+        {
+          matchId: this.matchId,
+          userId,
+          roundId: (await this.ball(h.seq)).roundId,
+        },
         { projection: publicFields },
       )
       .toArray();
@@ -253,7 +273,11 @@ export class MatchStore {
       .collection("predictions")
       .aggregate([
         {
-          $match: { matchId, roundId: ballAt(h.seq).roundId, status: "scored" },
+          $match: {
+            matchId: this.matchId,
+            roundId: (await this.ball(h.seq)).roundId,
+            status: "scored",
+          },
         },
         {
           $group: {
@@ -278,20 +302,18 @@ export class MatchStore {
       },
     };
     try {
-      const r = await this.db
-        .collection("limits")
-        .findOneAndUpdate(
-          { _id: id, $expr: { $lt: [{ $size: timestamps }, 5] } },
-          [
-            {
-              $set: {
-                times: { $concatArrays: [timestamps, [now]] },
-                expiresAt: new Date(now + 60000),
-              },
+      const r = await this.db.collection("limits").findOneAndUpdate(
+        { _id: id, $expr: { $lt: [{ $size: timestamps }, 5] } },
+        [
+          {
+            $set: {
+              times: { $concatArrays: [timestamps, [now]] },
+              expiresAt: new Date(now + 60000),
             },
-          ],
-          { returnDocument: "after" },
-        );
+          },
+        ],
+        { returnDocument: "after" },
+      );
       if (r) return;
       await this.db
         .collection("limits")
@@ -316,7 +338,7 @@ export class MatchStore {
   async addMessage(user, text) {
     const message = {
       id: randomUUID(),
-      matchId,
+      matchId: this.matchId,
       userId: user.id,
       name: user.name,
       text,
@@ -329,7 +351,7 @@ export class MatchStore {
     return (
       await this.db
         .collection("messages")
-        .find({ matchId }, { projection: publicFields })
+        .find({ matchId: this.matchId }, { projection: publicFields })
         .sort({ time: -1, _id: -1 })
         .limit(100)
         .toArray()
@@ -342,7 +364,7 @@ export class MatchStore {
       .collection("balls")
       .find(
         {
-          matchId,
+          matchId: this.matchId,
           roundId: ball.roundId,
           innings: ball.innings,
           seq: { $lte: seq },

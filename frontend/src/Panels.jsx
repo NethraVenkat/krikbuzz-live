@@ -319,7 +319,7 @@ export function Scorecard({ balls }) {
       {b && (
         <>
           <div className="tabletitle">
-            <h3>{clubs[b.team]?.city} batting</h3>
+            <h3>{b.teamName || clubs[b.team]?.city || b.team} batting</h3>
             <strong>
               {b.scoreAfter.runs}/{b.scoreAfter.wickets}
             </strong>
@@ -385,6 +385,7 @@ export function Predict({
   large,
   event,
   online = true,
+  available = true,
 }) {
   const [choice, set] = useState(""),
     [records, store] = useState(() =>
@@ -521,7 +522,12 @@ export function Predict({
         </span>
         <h2>Over predictor</h2>
       </div>
-      {next > 20 ? (
+      {!available ? (
+        <p className="muted">
+          Predictions are unavailable while the feed is paused or the innings
+          has ended.
+        </p>
+      ) : next > 20 ? (
         <p className="muted">Predictions reopen in the next innings.</p>
       ) : (
         <>

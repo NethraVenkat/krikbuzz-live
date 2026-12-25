@@ -1,0 +1,472 @@
+import { createHash } from "node:crypto";
+import { MatchStore } from "./store.js";
+import { award, bucket } from "../../frontend/src/match.js";
+
+const integer = (n) => Number.isSafeInteger(n) && n >= 0;
+const name = (p) =>
+  p?.fullname || [p?.firstname, p?.lastname].filter(Boolean).join(" ");
+
+// Sportmonks v2 fixture balls use an over.ball number, which can repeat for extras.
+export function normalizeFixture(fixture) {
+  if (!fixture || !Array.isArray(fixture.balls) || !Array.isArray(fixture.runs))
+    throw Error("Fixture is missing ball or innings includes.");
+  if (!/^T20I?$/i.test(fixture.type || ""))
+    throw Error("Only T20 fixtures are supported.");
+  if (fixture.super_over || fixture.rpc_overs || fixture.rpc_target)
+    throw Error(
+      "Revised targets and super overs require separate scoring support.",
+    );
+  const players = new Map();
+  for (const b of fixture.balls) {
+    if (b.batsman_id && name(b.batsman))
+      players.set(b.batsman_id, name(b.batsman));
+    if (b.bowler_id && name(b.bowler)) players.set(b.bowler_id, name(b.bowler));
+  }
+  const innings = [...fixture.balls].sort(
+    (a, b) =>
+      Number(String(a.scoreboard).slice(1)) -
+        Number(String(b.scoreboard).slice(1)) ||
+      Number(a.ball) - Number(b.ball) ||
+      a.id - b.id,
+  );
+  const result = [],
+    totals = new Map(),
+    seen = new Set();
+  for (const b of innings) {
+    const n = Number(/^S([12])$/.exec(b.scoreboard)?.[1]);
+    const s = b.score;
+    if (
+      !n ||
+      !integer(b.id) ||
+      seen.has(b.id) ||
+      !s ||
+      !integer(s.runs) ||
+      !integer(s.bye || 0) ||
+      !integer(s.leg_bye || 0) ||
+      !Number.isFinite(Number(b.ball)) ||
+      !name(b.batsman) ||
+      !name(b.bowler) ||
+      typeof s.ball !== "boolean"
+    )
+      throw Error("Incomplete or unsupported delivery.");
+    seen.add(b.id);
+    const state = totals.get(n) || { runs: 0, wickets: 0, legalBalls: 0 };
+    const legal = s.ball && !s.noball;
+    const over = Math.floor(state.legalBalls / 6) + 1;
+    if (Math.floor(Number(b.ball)) !== over - 1)
+      throw Error("Delivery gap or unsupported over ordering.");
+    const totalRuns = s.runs + (s.bye || 0) + (s.leg_bye || 0);
+    const batRuns = s.ball ? Math.max(0, s.runs - (s.noball || 0)) : 0;
+    const wicket = !!s.is_wicket;
+    const striker = name(b.batsman),
+      bowler = name(b.bowler);
+    const nonStriker = players.get(b.batsman_two_on_creeze_id) || null;
+    const label = over - 1 + "." + ((state.legalBalls % 6) + 1);
+    state.runs += totalRuns;
+    state.wickets += Number(wicket);
+    state.legalBalls += Number(legal);
+    totals.set(n, state);
+    const team = b.team?.code || String(b.team_id);
+    const opponent =
+      fixture.localteam?.id === b.team_id
+        ? fixture.visitorteam
+        : fixture.localteam;
+    const token = wicket
+      ? "W"
+      : !s.ball
+        ? "Wd"
+        : s.noball
+          ? "Nb"
+          : s.bye || s.leg_bye
+            ? "Ex"
+            : String(batRuns);
+    result.push({
+      providerId: b.id,
+      type: "ball",
+      matchId: "live",
+      roundId: 1,
+      seq: result.length + 1,
+      innings: n,
+      over,
+      label,
+      team,
+      teamName: b.team?.name || team,
+      opponentName: opponent?.name || "",
+      matchName: [fixture.localteam?.name, fixture.visitorteam?.name]
+        .filter(Boolean)
+        .join(" vs "),
+      source: "sportmonks",
+      target: n === 2 ? (totals.get(1)?.runs || 0) + 1 : 0,
+      striker,
+      nonStriker,
+      bowler,
+      legal,
+      batRuns,
+      totalRuns,
+      wicket,
+      outName: wicket ? players.get(b.batsmanout_id) || striker : null,
+      token,
+      scoreAfter: { ...state },
+      atCrease: wicket
+        ? [nonStriker === striker ? null : nonStriker]
+        : [striker, nonStriker],
+      commentary: bowler + " to " + striker + ". " + (s.name || token) + ".",
+      commentarySource: "provider",
+    });
+  }
+  // Wait for the provider's innings totals to catch up before publishing.
+  for (const run of fixture.runs) {
+    const state = totals.get(Number(run.inning));
+    if (state && (state.runs !== run.score || state.wickets !== run.wickets))
+      throw Error("Provider innings totals are still reconciling.");
+  }
+  for (const n of totals.keys())
+    if (!fixture.runs.some((r) => Number(r.inning) === n))
+      throw Error("Provider innings totals are unavailable.");
+  return result;
+}
+
+const fingerprint = (b) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        b.providerId,
+        b.innings,
+        b.over,
+        b.striker,
+        b.bowler,
+        b.legal,
+        b.batRuns,
+        b.totalRuns,
+        b.wicket,
+        b.outName,
+        b.scoreAfter,
+      ]),
+    )
+    .digest("hex");
+
+export class SportmonksStore extends MatchStore {
+  constructor(uri, database, token, fixtureId, commentary) {
+    super(uri, database, commentary);
+    this.matchId = "live";
+    this.token = token;
+    this.fixtureId = fixtureId;
+    this.configuredFixtureId = fixtureId || null;
+  }
+  async initLive() {
+    await this.client.connect();
+    await this.db
+      .collection("matches")
+      .updateOne(
+        { _id: this.matchId },
+        {
+          $setOnInsert: {
+            seq: 0,
+            revision: 0,
+            fixtureId: this.fixtureId || null,
+          },
+        },
+        { upsert: true },
+      );
+    const head = await this.head();
+    if (this.fixtureId && head.fixtureId && head.fixtureId !== this.fixtureId)
+      throw Error(
+        "The live fixture ID changed. Use a new database or archive the existing live match first.",
+      );
+    if (this.fixtureId && !head.fixtureId)
+      await this.db
+        .collection("matches")
+        .updateOne(
+          { _id: this.matchId, fixtureId: null },
+          { $set: { fixtureId: this.fixtureId } },
+        );
+    this.fixtureId ||= head.fixtureId;
+  }
+  async snapshot() {
+    const h = await this.head(),
+      b = h?.seq && (await this.ball(h.seq));
+    if (!b) return null;
+    return {
+      id: this.matchId,
+      name: b.matchName,
+      status: h.sourceStatus || "live",
+      source: "sportmonks",
+      seq: h.seq,
+      roundId: b.roundId,
+      innings: b.innings,
+      checkedAt: h.checkedAt,
+      over: b.over,
+      score: b.scoreAfter,
+      runRate: b.scoreAfter.legalBalls
+        ? (b.scoreAfter.runs * 6) / b.scoreAfter.legalBalls
+        : 0,
+      openTarget: h.sourceStatus === "live" ? this.target(b) : null,
+    };
+  }
+  target(b) {
+    if (
+      !b ||
+      b.scoreAfter.wickets >= 10 ||
+      b.scoreAfter.legalBalls >= 120 ||
+      (b.target && b.scoreAfter.runs >= b.target)
+    )
+      return null;
+    return b.over < 20
+      ? { roundId: b.roundId, innings: b.innings, over: b.over + 1 }
+      : null;
+  }
+  async sync() {
+    const now = new Date();
+    const lease = await this.db
+      .collection("matches")
+      .findOneAndUpdate(
+        {
+          _id: this.matchId,
+          $or: [
+            { pollUntil: { $exists: false } },
+            { pollUntil: { $lte: now } },
+          ],
+        },
+        { $set: { pollUntil: new Date(Date.now() + 15000) } },
+        { returnDocument: "after" },
+      );
+    if (!lease) return [];
+    try {
+      return await this.fetchAndSync();
+    } catch (e) {
+      await this.db
+        .collection("matches")
+        .updateOne(
+          { _id: this.matchId, pollUntil: lease.pollUntil },
+          { $set: { sourceStatus: "stale" } },
+        );
+      throw e;
+    } finally {
+      await this.db
+        .collection("matches")
+        .updateOne(
+          { _id: this.matchId, pollUntil: lease.pollUntil },
+          { $unset: { pollUntil: "" } },
+        );
+    }
+  }
+  async fetchAndSync() {
+    let head = await this.head();
+    this.fixtureId = head.fixtureId;
+    if (
+      !this.fixtureId ||
+      (!this.configuredFixtureId && head.sourceStatus === "finished")
+    ) {
+      if (Date.now() < (this.nextDiscovery || 0)) return [];
+      this.nextDiscovery = Date.now() + 30000;
+      const discovery = new URL(
+        "https://cricket.sportmonks.com/api/v2.0/livescores",
+      );
+      discovery.searchParams.set("api_token", this.token);
+      const response = await fetch(discovery, {
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw Error("Sportmonks discovery failed.");
+      const fixtures = (await response.json()).data;
+      const candidate =
+        Array.isArray(fixtures) &&
+        fixtures
+          .filter(
+            (f) =>
+              String(f.id) !== this.fixtureId &&
+              f.live &&
+              f.status !== "Finished" &&
+              /^T20I?$/i.test(f.type || ""),
+          )
+          .sort((a, b) => Number(a.id) - Number(b.id))[0];
+      if (!candidate || !integer(candidate.id)) return [];
+      this.fixtureId = String(candidate.id);
+      await this.db
+        .collection("matches")
+        .updateOne(
+          { _id: this.matchId },
+          {
+            $set: {
+              fixtureId: this.fixtureId,
+              fixtureOffset: head.seq,
+              liveRound: (head.liveRound || (head.seq ? 1 : 0)) + 1,
+              sourceStatus: "stale",
+            },
+          },
+        );
+      head = await this.head();
+    }
+    const url = new URL(
+      "https://cricket.sportmonks.com/api/v2.0/fixtures/" + this.fixtureId,
+    );
+    url.searchParams.set("api_token", this.token);
+    url.searchParams.set(
+      "include",
+      "localteam,visitorteam,balls.score,balls.batsman,balls.bowler,balls.team,runs",
+    );
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok)
+      throw Error("Sportmonks request failed with HTTP " + response.status);
+    const fixture = (await response.json()).data;
+    if (String(fixture?.id) !== this.fixtureId)
+      throw Error("Unexpected fixture.");
+    const offset = head.fixtureOffset || 0;
+    const roundId = head.liveRound || 1;
+    const rows = normalizeFixture(fixture).map((b, i) => ({
+      ...b,
+      seq: offset + i + 1,
+      roundId,
+    }));
+    if (!rows.length) return [];
+    const storedCount = head.seq - offset;
+    const status =
+      fixture.status === "Finished"
+        ? "finished"
+        : fixture.live
+          ? "live"
+          : "stale";
+    if (rows.length < storedCount)
+      throw Error("Provider history is incomplete.");
+    const stored = await this.range(offset, head.seq).toArray();
+    for (let i = 0; i < stored.length; i++)
+      if (fingerprint(stored[i]) !== fingerprint(rows[i]))
+        throw Error(
+          "Provider corrected an earlier ball; reconciliation required.",
+        );
+    if (rows.length === storedCount) {
+      if (status === "finished" && head.sourceStatus !== "finished") {
+        await this.transaction(async (session) => {
+          if (this.generateCommentary && rows.length)
+            await this.db
+              .collection("jobs")
+              .updateOne(
+                { _id: this.summaryJob(rows.at(-1))._id },
+                { $setOnInsert: this.summaryJob(rows.at(-1)) },
+                { upsert: true, session },
+              );
+          await this.db
+            .collection("predictions")
+            .updateMany(
+              { matchId: this.matchId, status: "pending" },
+              { $set: { status: "void", points: 0 } },
+              { session },
+            );
+          await this.db
+            .collection("matches")
+            .updateOne(
+              { _id: this.matchId },
+              { $set: { sourceStatus: status, checkedAt: new Date() } },
+              { session },
+            );
+        });
+        return [];
+      }
+      await this.db
+        .collection("matches")
+        .updateOne(
+          { _id: this.matchId },
+          { $set: { sourceStatus: status, checkedAt: new Date() } },
+        );
+      return [];
+    }
+    const added = rows
+      .slice(storedCount)
+      .map((b) => ({ ...b, recordedAt: new Date().toISOString() }));
+    await this.transaction(async (session) => {
+      const won = await this.db
+        .collection("matches")
+        .updateOne(
+          { _id: this.matchId, seq: head.seq },
+          {
+            $set: {
+              seq: offset + rows.length,
+              sourceStatus: status,
+              checkedAt: new Date(),
+            },
+            $inc: { revision: 1 },
+          },
+          { session },
+        );
+      if (!won.modifiedCount)
+        throw Error("Another poller advanced the fixture.");
+      await this.db.collection("balls").insertMany(added, { session });
+      if (this.generateCommentary)
+        await this.db.collection("jobs").insertMany(
+          added.map((b) => this.job(b)),
+          { session },
+        );
+      for (const b of added) {
+        if (b.innings > 1) {
+          await this.db
+            .collection("predictions")
+            .updateMany(
+              {
+                matchId: this.matchId,
+                roundId,
+                innings: b.innings - 1,
+                status: "pending",
+              },
+              { $set: { status: "void", points: 0 } },
+              { session },
+            );
+        }
+        if (!b.legal || b.scoreAfter.legalBalls % 6 !== 0) continue;
+        const base = {
+          matchId: this.matchId,
+          roundId,
+          innings: b.innings,
+          over: b.over,
+        };
+        const [total] = await this.db
+          .collection("balls")
+          .aggregate(
+            [
+              { $match: base },
+              { $group: { _id: null, runs: { $sum: "$totalRuns" } } },
+            ],
+            { session },
+          )
+          .toArray();
+        const actual = bucket(total.runs);
+        for (const pick of ["0-5", "6-10", "11+"])
+          await this.db
+            .collection("predictions")
+            .updateMany(
+              { ...base, bucket: pick, status: "pending" },
+              {
+                $set: {
+                  status: "scored",
+                  actualRuns: total.runs,
+                  points: award(pick, actual),
+                },
+              },
+              { session },
+            );
+      }
+      if (this.generateCommentary) {
+        const completed = [];
+        const second = rows.findIndex((b) => b.innings === 2);
+        if (second > 0 && second >= storedCount)
+          completed.push(rows[second - 1]);
+        if (status === "finished") completed.push(rows.at(-1));
+        for (const b of completed)
+          await this.db
+            .collection("jobs")
+            .updateOne(
+              { _id: this.summaryJob(b)._id },
+              { $setOnInsert: this.summaryJob(b) },
+              { upsert: true, session },
+            );
+      }
+      if (status === "finished")
+        await this.db
+          .collection("predictions")
+          .updateMany(
+            { matchId: this.matchId, roundId, status: "pending" },
+            { $set: { status: "void", points: 0 } },
+            { session },
+          );
+    });
+    return added;
+  }
+}

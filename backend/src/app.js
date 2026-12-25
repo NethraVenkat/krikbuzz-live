@@ -7,6 +7,7 @@ import { MatchStore, fail } from "./store.js";
 import { createAuth } from "./auth.js";
 import { createHub } from "./hub.js";
 import { aiService, runWorker } from "./ai.js";
+import { SportmonksStore } from "./sportmonks.js";
 
 const str = (min, max) => ({ type: "string", minLength: min, maxLength: max });
 const integer = (min, max = Number.MAX_SAFE_INTEGER) => ({
@@ -40,19 +41,42 @@ export async function buildApp(settings, options = {}) {
     settings.database,
     !!settings.geminiKey || options.ai?.enabled === true,
   );
-  let auth, hub, stopWorker, timer, ticking;
+  const live = settings.sportmonksToken
+    ? new SportmonksStore(
+        settings.uri,
+        settings.database,
+        settings.sportmonksToken,
+        settings.sportmonksFixture,
+        !!settings.geminiKey || options.ai?.enabled === true,
+      )
+    : null;
+  let auth,
+    hub,
+    liveHub,
+    stopWorker,
+    stopLiveWorker,
+    timer,
+    ticking,
+    poll,
+    polling;
   app.addHook("preClose", async () => {
     clearInterval(timer);
+    clearInterval(poll);
     if (ticking) await ticking;
+    if (polling) await polling;
     if (stopWorker) await stopWorker();
+    if (stopLiveWorker) await stopLiveWorker();
     if (hub) await hub.close();
+    if (liveHub) await liveHub.close();
   });
   app.addHook("onClose", async () => {
     if (auth) await auth.close();
     await store.close();
+    if (live) await live.close();
   });
   try {
     await store.init(options.seed);
+    if (live) await live.initLive();
     auth = createAuth(store.db, settings);
     const ai = options.ai ?? aiService(settings);
     await app.register(cookie);
@@ -71,9 +95,18 @@ export async function buildApp(settings, options = {}) {
       });
     }
     app.decorateRequest("fan", null);
+    app.decorateRequest("matchStore", null);
     app.addHook("preHandler", async (req) => {
-      if (req.params?.id !== undefined && req.params.id !== "demo")
-        throw fail(404, "Unknown match.");
+      if (req.params?.id !== undefined) {
+        req.matchStore =
+          req.params.id === "demo"
+            ? store
+            : req.params.id === "live"
+              ? live
+              : null;
+        if (!req.matchStore || !(await req.matchStore.head())?.seq)
+          throw fail(404, "Unknown match.");
+      }
       if (
         req.method === "POST" &&
         req.headers.origin &&
@@ -134,16 +167,19 @@ export async function buildApp(settings, options = {}) {
       reply.clearCookie("krikbuzz_refresh", { path: cookies.path });
       return { ok: true };
     });
-    app.get("/api/matches", async () => [await store.snapshot()]);
+    app.get("/api/matches", async () => [
+      ...(live ? [await live.snapshot()].filter(Boolean) : []),
+      await store.snapshot(),
+    ]);
     const base = "/api/matches/:id/";
     app.get(
       base + "balls",
       { schema: { querystring: shape({ since: integer(0) }, []) } },
       async (req, reply) => {
-        const high = (await store.head()).seq;
+        const high = (await req.matchStore.head()).seq;
         const since = req.query.since ?? 0;
         if (since > high) throw fail(400, "Unknown delivery cursor.");
-        const cursor = store.range(since, high);
+        const cursor = req.matchStore.range(since, high);
         async function* json() {
           yield '{"balls":[';
           let first = true;
@@ -178,29 +214,42 @@ export async function buildApp(settings, options = {}) {
         },
       },
       async (req, reply) => {
-        const prediction = await store.predict(req.fan, req.body);
+        const prediction = await req.matchStore.predict(req.fan, req.body);
         return reply.code(201).send({ prediction });
       },
     );
     app.get(base + "predictions/mine", { preHandler: fan }, async (req) => ({
-      predictions: await store.mine(req.fan.id),
+      predictions: await req.matchStore.mine(req.fan.id),
     }));
-    app.get(base + "leaderboard", async () => ({
-      leaderboard: await store.standings(),
+    app.get(base + "leaderboard", async (req) => ({
+      leaderboard: await req.matchStore.standings(),
     }));
-    app.get(base + "chat", async () => ({ messages: await store.messages() }));
+    app.get(base + "chat", async (req) => ({
+      messages: await req.matchStore.messages(),
+    }));
     app.get(
       base + "summaries",
       { schema: { querystring: shape({ asOfSeq: integer(1) }, []) } },
       async (req) => {
-        const seq = req.query.asOfSeq ?? (await store.head()).seq,
-          ball = await store.ball(seq);
+        const seq = req.query.asOfSeq ?? (await req.matchStore.head()).seq,
+          ball = await req.matchStore.ball(seq);
         if (!ball) throw fail(400, "Unknown viewing position.");
         return {
-          summaries: await store.db
+          summaries: await req.matchStore.db
             .collection("summaries")
             .find(
-              { roundId: ball.roundId, asOfSeq: { $lte: seq } },
+              {
+                ...(req.params.id === "demo"
+                  ? {
+                      $or: [
+                        { matchId: "demo" },
+                        { matchId: { $exists: false } },
+                      ],
+                    }
+                  : { matchId: req.params.id }),
+                roundId: ball.roundId,
+                asOfSeq: { $lte: seq },
+              },
               { projection: { _id: 0 } },
             )
             .sort({ innings: 1 })
@@ -213,11 +262,14 @@ export async function buildApp(settings, options = {}) {
       { preHandler: fan, schema: { body: shape({ text: str(1, 400) }) } },
       async (req, reply) => {
         const text = textOf(req.body.text);
-        await store.reserveChat(req.fan.id);
+        await req.matchStore.reserveChat(req.fan.id);
         if (!(await ai.moderate(text)))
           throw fail(422, "This message was blocked by moderation.");
-        const message = await store.addMessage(req.fan, text);
-        hub.notify({ type: "chat", message });
+        const message = await req.matchStore.addMessage(req.fan, text);
+        (req.params.id === "live" ? liveHub : hub).notify({
+          type: "chat",
+          message,
+        });
         return reply.code(201).send({ message });
       },
     );
@@ -232,8 +284,8 @@ export async function buildApp(settings, options = {}) {
         },
       },
       async (req) => {
-        const seq = req.body.asOfSeq ?? (await store.head()).seq,
-          rows = await store.inningsAt(seq);
+        const seq = req.body.asOfSeq ?? (await req.matchStore.head()).seq,
+          rows = await req.matchStore.inningsAt(seq);
         return {
           answer: await ai.ask(textOf(req.body.question), rows),
           asOfSeq: seq,
@@ -250,13 +302,64 @@ export async function buildApp(settings, options = {}) {
       return result?.ball;
     }
     app.post(base + "simulate", { preHandler: fan }, async (req) => {
+      if (req.params.id !== "demo")
+        throw fail(403, "Real fixtures cannot be simulated.");
       if (req.fan.role !== "admin")
         throw fail(403, "Administrator role required.");
       return { ball: await advance(true) };
     });
     hub = await createHub(app.server, store, settings, app.log);
+    if (live) liveHub = await createHub(app.server, live, settings, app.log);
+    app.server.on("upgrade", (req, socket) => {
+      const url = new URL(req.url, "http://localhost");
+      if (
+        url.pathname !== "/ws" ||
+        !["demo", ...(live ? ["live"] : [])].includes(
+          url.searchParams.get("matchId"),
+        )
+      )
+        socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    });
     if (options.worker !== false)
       stopWorker = runWorker(store, ai, (event) => hub.notify(event), app.log);
+    if (live && options.worker !== false)
+      stopLiveWorker = runWorker(
+        live,
+        ai,
+        (event) => liveHub.notify(event),
+        app.log,
+      );
+    if (live && options.poll !== false) {
+      let lastSourceStatus;
+      const sync = () => {
+        if (polling) return;
+        polling = live
+          .sync()
+          .then(async (balls) => {
+            for (const ball of balls) liveHub.notify(ball);
+            if (balls.length)
+              liveHub.notify({ type: "leaderboard", seq: balls.at(-1).seq });
+            const status = (await live.head()).sourceStatus;
+            if (status && status !== lastSourceStatus) {
+              lastSourceStatus = status;
+              liveHub.notify({ type: "source-status", status });
+            }
+          })
+          .catch(() => {
+            // Never log the request URL because it contains the provider token.
+            app.log.warn(
+              "Sportmonks sync unavailable or history needs reconciliation",
+            );
+            if (lastSourceStatus !== "stale") {
+              lastSourceStatus = "stale";
+              liveHub.notify({ type: "source-status", status: "stale" });
+            }
+          })
+          .finally(() => (polling = null));
+      };
+      sync();
+      poll = setInterval(sync, 3500);
+    }
     let nextCheck = 0;
     if (options.simulate !== false)
       timer = setInterval(() => {
@@ -268,7 +371,7 @@ export async function buildApp(settings, options = {}) {
           .catch((e) => app.log.error({ err: e }, "Simulator write failed"))
           .finally(() => (ticking = null));
       }, 50);
-    return { app, store, advance };
+    return { app, store, live, advance };
   } catch (e) {
     await app.close();
     throw e;

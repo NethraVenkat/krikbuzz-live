@@ -14,6 +14,8 @@ export function config(env = process.env) {
     geminiKey: env.GEMINI_API_KEY,
     model: env.GEMINI_MODEL || "gemini-2.5-flash",
     redisUrl: env.REDIS_URL,
+    sportmonksToken: env.SPORTMONKS_API_TOKEN,
+    sportmonksFixture: env.SPORTMONKS_FIXTURE_ID,
     host: env.HOST || (dev ? "127.0.0.1" : "0.0.0.0"),
     port: Number(env.PORT || 3000),
     production,
@@ -35,5 +37,12 @@ export function config(env = process.env) {
     );
   if (production && !webOrigins)
     throw Error("Set WEB_ORIGINS to the deployed frontend origin.");
+  if (
+    settings.sportmonksFixture &&
+    (!settings.sportmonksToken || !/^\d+$/.test(settings.sportmonksFixture))
+  )
+    throw Error(
+      "SPORTMONKS_FIXTURE_ID requires a token and a numeric fixture ID.",
+    );
   return settings;
 }

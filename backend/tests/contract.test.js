@@ -363,3 +363,111 @@ test("a second gateway repairs a missed ball signal using persisted deliveries",
     await replica.app.close();
   }
 });
+
+test("Sportmonks feed persists real-source balls and settles predictions independently", async (t) => {
+  const replica = await buildApp(
+    { ...settings, sportmonksToken: "fixture-token", sportmonksFixture: "42" },
+    { simulate: false, worker: false, poll: false },
+  );
+  const home = { id: 1, name: "Home", code: "HOM" };
+  const away = { id: 2, name: "Away", code: "AWY" };
+  let count = 7,
+    fixtureId = 42;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.pathname.endsWith("/livescores"))
+      return Response.json({
+        data: [{ id: fixtureId, type: "T20", live: true, status: "Live" }],
+      });
+    return Response.json({
+      data: {
+        id: fixtureId,
+        type: "T20",
+        live: true,
+        status: "Live",
+        localteam: home,
+        visitorteam: away,
+        runs: [{ inning: 1, score: 5, wickets: 0 }],
+        balls: Array.from({ length: count }, (_, i) => {
+          const n = Math.max(0, i - 1);
+          return {
+            id: i + 1,
+            scoreboard: "S1",
+            ball: Math.floor(n / 6) + ((n % 6) + 1) / 10,
+            team_id: 1,
+            team: home,
+            batsman_id: 11,
+            bowler_id: 21,
+            batsman: { fullname: "Home Batter" },
+            bowler: { fullname: "Away Bowler" },
+            score: {
+              runs: i === 0 ? 1 : i === 2 ? 4 : 0,
+              ball: i !== 0,
+              is_wicket: false,
+            },
+          };
+        }),
+      },
+    });
+  });
+  try {
+    assert.equal((await replica.live.sync()).length, 7);
+    const matches = (await replica.app.inject({ url: "/api/matches" })).json();
+    assert.equal(matches[0].id, "live");
+    assert.equal(matches[0].score.legalBalls, 6);
+    const auth = (
+      await replica.app.inject({
+        method: "POST",
+        url: "/api/auth/signup",
+        payload: {
+          email: "live-fan@example.test",
+          password: "test-password",
+          name: "Live fan",
+        },
+      })
+    ).json();
+    const pick = await replica.app.inject({
+      method: "POST",
+      url: "/api/matches/live/predictions",
+      headers: { authorization: "Bearer " + auth.token },
+      payload: { innings: 1, over: 2, bucket: "0-5" },
+    });
+    assert.equal(pick.statusCode, 201, pick.body);
+    count = 13;
+    assert.equal((await replica.live.sync()).length, 6);
+    const mine = (
+      await replica.app.inject({
+        url: "/api/matches/live/predictions/mine",
+        headers: { authorization: "Bearer " + auth.token },
+      })
+    ).json();
+    assert.equal(mine.predictions[0].points, 10);
+    assert.equal(
+      (
+        await replica.app.inject({ url: "/api/matches/live/balls?since=7" })
+      ).json().balls.length,
+      6,
+    );
+    assert.equal(
+      (
+        await replica.app.inject({
+          method: "POST",
+          url: "/api/matches/live/simulate",
+          headers: { authorization: "Bearer " + auth.token },
+        })
+      ).statusCode,
+      403,
+    );
+    await replica.live.db
+      .collection("matches")
+      .updateOne({ _id: "live" }, { $set: { sourceStatus: "finished" } });
+    replica.live.configuredFixtureId = null;
+    fixtureId = 43;
+    count = 7;
+    assert.equal((await replica.live.sync()).length, 7);
+    const rotated = await replica.live.snapshot();
+    assert.equal(rotated.seq, 20);
+    assert.equal(rotated.roundId, 2);
+  } finally {
+    await replica.app.close();
+  }
+});

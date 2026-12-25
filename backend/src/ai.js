@@ -102,7 +102,7 @@ export function aiService({ geminiKey, model }) {
         return b.atCrease.filter(Boolean).join(" and ") + " are at the crease.";
       if (intent === "chase")
         return b.target
-          ? clubs[b.team].city +
+          ? (b.teamName || clubs[b.team]?.city || b.team) +
               " need " +
               Math.max(0, b.target - runs) +
               " from " +
@@ -145,7 +145,7 @@ export function aiService({ geminiKey, model }) {
         {
           seq: end.seq,
           text:
-            clubs[end.team].city +
+            (end.teamName || clubs[end.team]?.city || end.team) +
             " finished on " +
             end.scoreAfter.runs +
             "/" +
@@ -180,9 +180,14 @@ export function aiService({ geminiKey, model }) {
     },
     async commentary(b) {
       const lines = [b.commentary];
-      if (b.wicket) lines.push(b.bowler + " dismisses " + b.striker + ".");
+      if (b.wicket)
+        lines.push("Wicket. " + (b.outName || b.striker) + " is out.");
       else if (!b.legal)
-        lines.push("A wide from " + b.bowler + " adds an extra.");
+        lines.push(
+          (b.token === "Nb" ? "A no-ball from " : "A wide from ") +
+            b.bowler +
+            " adds an extra.",
+        );
       else if (!b.totalRuns)
         lines.push("Dot ball. " + b.striker + " gets no run.");
       else
@@ -218,7 +223,15 @@ export function runWorker(store, ai, onCommentary, log) {
     const lease = randomUUID(),
       now = new Date();
     const j = await jobs.findOneAndUpdate(
-      { availableAt: { $lte: now } },
+      {
+        availableAt: { $lte: now },
+        $or: [
+          { matchId: store.matchId },
+          ...(store.matchId === "demo"
+            ? [{ matchId: { $exists: false } }]
+            : []),
+        ],
+      },
       {
         $set: { lease, availableAt: new Date(Date.now() + 45000) },
         $inc: { attempts: 1 },
@@ -235,8 +248,13 @@ export function runWorker(store, ai, onCommentary, log) {
             await store.db
               .collection("summaries")
               .updateOne(
-                { _id: j.seq },
-                { $set: summary },
+                {
+                  _id:
+                    store.matchId === "demo"
+                      ? j.seq
+                      : store.matchId + ":" + j.seq,
+                },
+                { $set: { ...summary, matchId: store.matchId } },
                 { upsert: true, session },
               );
         });
@@ -248,18 +266,16 @@ export function runWorker(store, ai, onCommentary, log) {
       await store.transaction(async (session) => {
         const done = await jobs.deleteOne({ _id: j._id, lease }, { session });
         if (!done.deletedCount) return;
-        await store.db
-          .collection("balls")
-          .updateOne(
-            { matchId: "demo", seq: j.seq },
-            {
-              $set: {
-                commentary,
-                commentarySource: ai.enabled ? "gemini" : "score-engine",
-              },
+        await store.db.collection("balls").updateOne(
+          { matchId: store.matchId, seq: j.seq },
+          {
+            $set: {
+              commentary,
+              commentarySource: ai.enabled ? "gemini" : "score-engine",
             },
-            { session },
-          );
+          },
+          { session },
+        );
       });
       onCommentary({ type: "commentary", seq: j.seq, commentary });
     } catch (e) {
