@@ -54,7 +54,7 @@ test("Gemini requests constrain outputs to permitted facts and fail closed", asy
     });
   });
   assert.match(
-    await ai.ask("Who has scored the most?", rows),
+    await ai.ask("Which batter leads the scoring?", rows),
     /runs this innings/,
   );
   selected = "block";
@@ -72,7 +72,29 @@ test("Gemini requests constrain outputs to permitted facts and fail closed", asy
   );
   assert.match(await ai.ask("What is the wind speed?", rows), /cannot answer/);
   await assert.rejects(ai.moderate("a fixture message"), { statusCode: 503 });
+  assert.match(
+    await ai.ask("Who has scored the most?", rows),
+    /runs this innings/,
+  );
   assert.ok(
     requests.every((r) => r.generationConfig.responseSchema.type === "STRING"),
   );
+});
+
+test("Gemini rate limits pause provider calls while the score still answers", async (t) => {
+  const ai = aiService({ geminiKey: "fixture", model: "test-model" });
+  const fetchMock = t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(null, { status: 429, headers: { "retry-after": "90" } }),
+  );
+  await assert.rejects(ai.commentary(rows.at(-1)), { statusCode: 503 });
+  assert.equal(ai.canRequest(), false);
+  await assert.rejects(ai.moderate("a fixture message"), { statusCode: 503 });
+  assert.match(
+    await ai.ask("Who has scored the most?", rows),
+    /runs this innings/,
+  );
+  assert.equal(fetchMock.mock.callCount(), 1);
 });

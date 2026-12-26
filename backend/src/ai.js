@@ -8,7 +8,7 @@ const intents = {
   crease:
     /^(who (is|are)( currently)? (batting|at (the )?crease)|who('?s| is) on strike)\??$/i,
   scorer:
-    /^(who (is |is the |has (the )?)?(top scorer|leading scorer|most runs)|who('?s| is) the top scorer)\??$/i,
+    /^(who (is |is the |has (the )?)?(top scorer|leading scorer|most runs)|who('?s| is) the top scorer|who has scored the most( runs)?)\??$/i,
   over: /^(how many runs (were |came )?(in |off )(the )?last (completed )?over|last over runs)\??$/i,
   chase:
     /^(what('?s| is) the target|how many runs (are )?(needed|required)( to win)?|what is the chase equation)\??$/i,
@@ -20,6 +20,8 @@ const refusal =
   "The recorded deliveries cannot answer that question. Ask about the current innings, batters, chase or last completed over.";
 export function aiService({ geminiKey, model }, log) {
   let nextWarningAt = 0;
+  let nextRequestAt = 0;
+  const canRequest = () => Date.now() >= nextRequestAt;
   function unavailable(reason) {
     if (Date.now() >= nextWarningAt) {
       nextWarningAt = Date.now() + 60000;
@@ -28,6 +30,8 @@ export function aiService({ geminiKey, model }, log) {
     return fail(503, "AI service is temporarily unavailable.");
   }
   async function choose(instruction, data, choices) {
+    if (!canRequest())
+      throw fail(503, "AI service is temporarily rate limited.");
     const url =
       "https://generativelanguage.googleapis.com/v1beta/models/" +
       encodeURIComponent(model) +
@@ -54,6 +58,15 @@ export function aiService({ geminiKey, model }, log) {
     } catch {
       throw unavailable("network_or_timeout");
     }
+    if (response.status === 429) {
+      const retryAfter = response.headers.get("retry-after");
+      const now = Date.now();
+      const retryAt =
+        retryAfter && /^\d+$/.test(retryAfter)
+          ? now + Number(retryAfter) * 1000
+          : Date.parse(retryAfter);
+      nextRequestAt = Math.max(nextRequestAt, now + 60000, retryAt || 0);
+    }
     if (!response.ok) throw unavailable(response.status);
     let value;
     try {
@@ -72,6 +85,7 @@ export function aiService({ geminiKey, model }, log) {
   }
   return {
     enabled: !!geminiKey,
+    canRequest,
     async moderate(text) {
       if (/\b(fuck|shithead|idiot|moron|stupid|asshole|bitch)\b/i.test(text))
         return false;
@@ -306,7 +320,7 @@ export function runWorker(store, ai, onCommentary, log) {
   }
   const timer = setInterval(
     () => {
-      if (!active && !stopped)
+      if (!active && !stopped && (ai.canRequest?.() ?? true))
         active = Promise.allSettled(
           Array.from({ length: ai.enabled ? 3 : 1 }, processOne),
         ).finally(() => (active = null));
