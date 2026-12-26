@@ -12,6 +12,24 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage();
+  await page.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() {
+        setTimeout(() => {
+          this.onresult?.({
+            results: [[{ transcript: "Who is the top scorer?" }]],
+          });
+          this.onend?.();
+        }, 30);
+      }
+      stop() {
+        this.onend?.();
+      }
+      abort() {
+        this.onend?.();
+      }
+    };
+  });
   let head = initialSeq,
     socket,
     askedSeq,
@@ -128,6 +146,15 @@ try {
     .click();
   await page.getByRole("button", { name: "Who is at the crease?" }).click();
   await page.getByText(/Arjun Rao and Aryan Das are at the crease/).waitFor();
+  assert.equal(askedSeq, initialSeq);
+  await page.getByRole("button", { name: "Dictate question" }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[aria-label="Your match question"]')?.value ===
+      "Who is the top scorer?",
+  );
+  await page.getByRole("button", { name: "Ask question", exact: true }).click();
+  await page.getByText(/runs this innings\./).waitFor();
   assert.equal(askedSeq, initialSeq);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Go live", exact: true }).click();

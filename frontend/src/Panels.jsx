@@ -11,6 +11,7 @@ import {
   MessageCircle,
   Check,
   FastForward,
+  Mic,
 } from "lucide-react";
 import {
   batters,
@@ -233,8 +234,61 @@ export function Sync({ balls, onSync }) {
 export function Ask({ balls }) {
   const [q, setQ] = useState(""),
     [answer, setAnswer] = useState(null),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [listening, setListening] = useState(false),
+    [voiceError, setVoiceError] = useState("");
+  const recognition = useRef(null);
+  const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+  useEffect(
+    () => () => {
+      const active = recognition.current;
+      recognition.current = null;
+      active?.abort();
+    },
+    [],
+  );
   const b = balls.at(-1);
+  function dictate() {
+    if (recognition.current) {
+      recognition.current.stop();
+      return;
+    }
+    const session = new SpeechRecognition();
+    recognition.current = session;
+    session.lang = navigator.language;
+    session.onresult = (event) => {
+      if (recognition.current !== session) return;
+      const transcript = event.results[0]?.[0]?.transcript?.trim();
+      if (transcript) setQ(transcript.slice(0, 300));
+    };
+    session.onerror = (event) => {
+      if (recognition.current !== session) return;
+      if (event.error === "not-allowed")
+        setVoiceError(
+          "Microphone access is disabled. You can type your question.",
+        );
+      else if (event.error !== "aborted")
+        setVoiceError(
+          "Speech recognition didn’t capture a question. Try again or type it.",
+        );
+    };
+    session.onend = () => {
+      if (recognition.current !== session) return;
+      recognition.current = null;
+      setListening(false);
+    };
+    setVoiceError("");
+    try {
+      session.start();
+      setListening(true);
+    } catch {
+      recognition.current = null;
+      setVoiceError(
+        "Speech recognition is unavailable. You can type your question.",
+      );
+    }
+  }
   async function ask(question) {
     if (!question.trim() || busy) return;
     setQ(question);
@@ -296,6 +350,18 @@ export function Ask({ balls }) {
           placeholder="Ask about the match…"
           maxLength={300}
         />
+        {SpeechRecognition && (
+          <button
+            type="button"
+            className="fan-action"
+            aria-label={listening ? "Stop dictation" : "Dictate question"}
+            aria-pressed={listening}
+            onClick={dictate}
+            disabled={busy}
+          >
+            <Mic size={17} aria-hidden="true" />
+          </button>
+        )}
         <button
           className="primary"
           aria-label="Ask question"
@@ -304,6 +370,8 @@ export function Ask({ balls }) {
           <Send size={16} />
         </button>
       </form>
+      {listening && <p role="status">Listening for your question…</p>}
+      {voiceError && <p role="status">{voiceError}</p>}
       {busy && <p role="status">Checking the match…</p>}
       {answer && (
         <div className="receipt" role="status">

@@ -152,8 +152,12 @@ export class MatchStore {
     const hello = await this.db.command({ hello: 1 }).catch(() => null);
     this.bulkDeliveryWrites = (hello?.maxWireVersion ?? 0) >= 25;
   }
-  async persistDeliveries(balls, jobs, session) {
-    if (this.bulkDeliveryWrites && balls.length && jobs.length) {
+  async persistDeliveries(balls, jobs, session, predictionUpdates = []) {
+    if (
+      this.bulkDeliveryWrites &&
+      balls.length &&
+      (jobs.length || predictionUpdates.length)
+    ) {
       try {
         const namespace = this.db.databaseName + ".";
         await this.client.bulkWrite(
@@ -167,6 +171,12 @@ export class MatchStore {
               namespace: namespace + "jobs",
               name: "insertOne",
               document,
+            })),
+            ...predictionUpdates.map(({ filter, update }) => ({
+              namespace: namespace + "predictions",
+              name: "updateMany",
+              filter,
+              update,
             })),
           ],
           { session },
@@ -190,13 +200,17 @@ export class MatchStore {
       await this.db.collection("balls").insertMany(balls, { session });
     if (jobs.length)
       await this.db.collection("jobs").insertMany(jobs, { session });
+    for (const { filter, update } of predictionUpdates)
+      await this.db
+        .collection("predictions")
+        .updateMany(filter, update, { session });
   }
-  async settleOver(where, totalRuns, session) {
+  overSettlement(where, totalRuns) {
     const actual = bucket(totalRuns);
     const buckets = ["0-5", "6-10", "11+"];
-    await this.db.collection("predictions").updateMany(
-      { ...where, bucket: { $in: buckets }, status: "pending" },
-      [
+    return {
+      filter: { ...where, bucket: { $in: buckets }, status: "pending" },
+      update: [
         {
           $set: {
             status: "scored",
@@ -213,8 +227,13 @@ export class MatchStore {
           },
         },
       ],
-      { session },
-    );
+    };
+  }
+  async settleOver(where, totalRuns, session) {
+    const { filter, update } = this.overSettlement(where, totalRuns);
+    await this.db
+      .collection("predictions")
+      .updateMany(filter, update, { session });
   }
   async advance(force = false) {
     return this.transaction(async (session) => {
@@ -234,37 +253,39 @@ export class MatchStore {
         ...(this.generateCommentary ? [this.job(ball)] : []),
         ...(inningsDone ? [this.summaryJob(ball)] : []),
       ];
-      await this.persistDeliveries([{ ...ball }], jobs, session);
       const base = {
         matchId: this.matchId,
         roundId: ball.roundId,
         innings: ball.innings,
       };
+      const predictionUpdates = [];
       if (overDone) {
-        const [total] = await this.db
-          .collection("balls")
-          .aggregate(
-            [
-              { $match: { ...base, over: ball.over } },
-              { $group: { _id: null, runs: { $sum: "$totalRuns" } } },
-            ],
-            { session },
+        let runs = ball.totalRuns;
+        for (let seq = ball.seq - 1; seq > 0; seq--) {
+          const previous = ballAt(seq);
+          if (
+            previous.roundId !== ball.roundId ||
+            previous.innings !== ball.innings ||
+            previous.over !== ball.over
           )
-          .toArray();
-        await this.settleOver(
-          { ...base, over: ball.over },
-          total.runs,
-          session,
+            break;
+          runs += previous.totalRuns;
+        }
+        predictionUpdates.push(
+          this.overSettlement({ ...base, over: ball.over }, runs),
         );
       }
       if (inningsDone)
-        await this.db
-          .collection("predictions")
-          .updateMany(
-            { ...base, status: "pending" },
-            { $set: { status: "void", points: 0 } },
-            { session },
-          );
+        predictionUpdates.push({
+          filter: { ...base, status: "pending" },
+          update: { $set: { status: "void", points: 0 } },
+        });
+      await this.persistDeliveries(
+        [{ ...ball }],
+        jobs,
+        session,
+        predictionUpdates,
+      );
       return { ball, settled: overDone || inningsDone };
     });
   }
