@@ -488,7 +488,8 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     upstreamStatus = 200,
     fallbackAvailable = true,
     finished = false,
-    correctedAttribution = false;
+    correctedAttribution = false,
+    chaseWon = false;
   const providerFetch = t.mock.method(globalThis, "fetch", async (url) => {
     const livescores = url.pathname.endsWith("/livescores");
     if (livescores && !url.searchParams.has("include"))
@@ -528,6 +529,18 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
         };
       }),
     };
+    if (chaseWon) {
+      fixture.runs.push({ inning: 2, score: 6, wickets: 0 });
+      fixture.balls.push({
+        ...fixture.balls[0],
+        id: count + 1,
+        scoreboard: "S2",
+        ball: 0.1,
+        team_id: away.id,
+        team: away,
+        score: { runs: 6, ball: true, is_wicket: false },
+      });
+    }
     return Response.json({ data: livescores ? [fixture] : fixture });
   });
   try {
@@ -672,6 +685,17 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     const rotated = await replica.live.snapshot();
     assert.equal(rotated.seq, 27);
     assert.equal(rotated.roundId, 2);
+    chaseWon = true;
+    assert.equal((await replica.live.sync()).length, 1);
+    assert.equal((await replica.live.snapshot()).status, "finished");
+    await replica.live.db
+      .collection("matches")
+      .updateOne({ _id: "live" }, { $set: { sourceStatus: "stale" } });
+    upstreamStatus = 400;
+    fallbackAvailable = false;
+    assert.equal((await replica.live.sync()).length, 0);
+    assert.equal((await replica.live.snapshot()).status, "finished");
+    assert.equal((await replica.live.head()).seq, 28);
   } finally {
     await replica.app.close();
   }

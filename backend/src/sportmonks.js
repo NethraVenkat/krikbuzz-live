@@ -21,6 +21,15 @@ const providerError = (status) =>
 const name = (p) =>
   p?.fullname || [p?.firstname, p?.lastname].filter(Boolean).join(" ");
 
+function completedChase(ball) {
+  if (ball?.innings !== 2 || !ball.target) return false;
+  const { runs, wickets, legalBalls } = ball.scoreAfter;
+  return (
+    runs >= ball.target ||
+    (runs < ball.target - 1 && (wickets >= 10 || legalBalls >= 120))
+  );
+}
+
 // Sportmonks v2 fixture balls use an over.ball number, which can repeat for extras.
 export function normalizeFixture(fixture) {
   if (!fixture || !Array.isArray(fixture.balls) || !Array.isArray(fixture.runs))
@@ -315,6 +324,33 @@ export class SportmonksStore extends MatchStore {
       return fixture;
     }
   }
+  async finishFixture(head, fresh, last) {
+    await this.transaction(async (session) => {
+      const changed = await this.db.collection("matches").updateOne(
+        { _id: this.matchId, seq: head.seq, fixtureId: head.fixtureId },
+        { $set: fresh, $unset: { feedReason: "" } },
+        { session },
+      );
+      if (!changed.matchedCount) return;
+      if (this.generateCommentary && last) {
+        const summary = this.summaryJob(last);
+        await this.db.collection("jobs").updateOne(
+          { _id: summary._id },
+          { $setOnInsert: summary },
+          { upsert: true, session },
+        );
+      }
+      await this.db.collection("predictions").updateMany(
+        {
+          matchId: this.matchId,
+          roundId: head.liveRound || 1,
+          status: "pending",
+        },
+        { $set: { status: "void", points: 0 } },
+        { session },
+      );
+    });
+  }
   async fetchAndSync(onCorrection) {
     let head = await this.head();
     this.fixtureId = head.fixtureId;
@@ -366,7 +402,21 @@ export class SportmonksStore extends MatchStore {
       );
       head = await this.head();
     }
-    const fixture = await this.fetchFixture(this.fixtureId);
+    let fixture;
+    try {
+      fixture = await this.fetchFixture(this.fixtureId);
+    } catch (error) {
+      if (!error.retryable && error.upstreamStatus !== 400) throw error;
+      const last =
+        head.seq > (head.fixtureOffset || 0) && (await this.ball(head.seq));
+      if (!completedChase(last)) throw error;
+      await this.finishFixture(
+        head,
+        { sourceStatus: "finished", feedCheckedAt: new Date() },
+        last,
+      );
+      return [];
+    }
     const offset = head.fixtureOffset || 0;
     const roundId = head.liveRound || 1;
     const rows = normalizeFixture(fixture).map((b, i) => ({
@@ -389,7 +439,7 @@ export class SportmonksStore extends MatchStore {
       return [];
     }
     const status =
-      fixture.status === "Finished"
+      fixture.status === "Finished" || completedChase(rows.at(-1))
         ? "finished"
         : fixture.live
           ? "live"
@@ -419,30 +469,7 @@ export class SportmonksStore extends MatchStore {
     }
     if (rows.length === storedCount && !corrections.length) {
       if (status === "finished" && head.sourceStatus !== "finished") {
-        await this.transaction(async (session) => {
-          if (this.generateCommentary && rows.length)
-            await this.db
-              .collection("jobs")
-              .updateOne(
-                { _id: this.summaryJob(rows.at(-1))._id },
-                { $setOnInsert: this.summaryJob(rows.at(-1)) },
-                { upsert: true, session },
-              );
-          await this.db
-            .collection("predictions")
-            .updateMany(
-              { matchId: this.matchId, status: "pending" },
-              { $set: { status: "void", points: 0 } },
-              { session },
-            );
-          await this.db
-            .collection("matches")
-            .updateOne(
-              { _id: this.matchId },
-              { $set: fresh, $unset: { feedReason: "" } },
-              { session },
-            );
-        });
+        await this.finishFixture(head, fresh, rows.at(-1));
         return [];
       }
       await this.db
