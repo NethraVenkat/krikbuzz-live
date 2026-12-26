@@ -141,6 +141,9 @@ export async function registerWicketAlerts(
 
   return async (ball) => {
     if (!ball.wicket) return;
+    let accepted = 0;
+    let expired = 0;
+    let failed = 0;
     const cursor = subs
       .find({
         match: ball.matchId,
@@ -164,10 +167,13 @@ export async function registerWicketAlerts(
             timeout: 5000,
           },
         );
+        accepted++;
       } catch (error) {
-        if ([404, 410].includes(error.statusCode))
+        if ([404, 410].includes(error.statusCode)) {
+          expired++;
           await subs.deleteOne({ _id: row._id, endpoint: row.endpoint });
-        else
+        } else {
+          failed++;
           app.log.warn(
             {
               match: ball.matchId,
@@ -176,6 +182,7 @@ export async function registerWicketAlerts(
             },
             "Web Push delivery failed",
           );
+        }
       }
     };
     let batch = [];
@@ -188,5 +195,10 @@ export async function registerWicketAlerts(
       }
     }
     await Promise.allSettled(batch);
+    if (ball.matchId === "live" || accepted || expired || failed)
+      app.log.info(
+        { match: ball.matchId, seq: ball.seq, accepted, expired, failed },
+        "Wicket Web Push delivery result",
+      );
   };
 }
