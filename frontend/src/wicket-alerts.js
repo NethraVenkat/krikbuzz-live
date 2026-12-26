@@ -24,7 +24,7 @@ export function saveWicketAlerts(match, userId, preference) {
   save(preferenceKey(match, userId), preference);
 }
 
-export async function notifyLiveWicket(ball, userId, delayed) {
+export async function notifyLiveWicket(ball, userId, delayed, onNotification) {
   if (!ball.wicket || !userId) return;
   const preference = readWicketAlerts(ball.matchId, userId);
   const now = Date.now();
@@ -39,9 +39,11 @@ export async function notifyLiveWicket(ball, userId, delayed) {
     globalThis.Notification?.permission !== "granted"
   )
     return;
+  const notification = wicketNotification(ball, preference.spoilerFree || delayed);
+  onNotification(notification);
   const registration = await navigator.serviceWorker?.getRegistration();
   registration?.active?.postMessage({
     type: "wicket-notification",
-    notification: wicketNotification(ball, preference.spoilerFree || delayed),
+    notification,
   });
 }

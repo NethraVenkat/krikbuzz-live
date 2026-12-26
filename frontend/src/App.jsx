@@ -430,7 +430,8 @@ function MatchCentre({ matches }) {
     [tab, setTab] = useState(tabs[0]),
     [modal, setModal] = useState(""),
     [anchor, setAnchor] = useState(null),
-    [feedPause, setFeedPause] = useState(null);
+    [feedPause, setFeedPause] = useState(null),
+    [wicketAlert, setWicketAlert] = useState(null);
   const [user, setUser] = useState(() =>
       apiMode ? null : read(prefix + "user", null),
     ),
@@ -450,7 +451,7 @@ function MatchCentre({ matches }) {
     sourceStatus,
     reconnect,
   } = useFeed((delivery) => {
-    notifyLiveWicket(delivery, user?.id, !!view).catch(() => {});
+    notifyLiveWicket(delivery, user?.id, !!view, setWicketAlert).catch(() => {});
   });
   const head = currentHistory.at(-1)?.seq ?? 0;
   const history = useMemo(
@@ -961,6 +962,18 @@ function MatchCentre({ matches }) {
           Ask
         </button>
       </nav>
+      {wicketAlert && user && (
+        <aside className="wicket-notice">
+          <Bell size={18} aria-hidden="true" />
+          <div role="status" aria-label="Wicket notification">
+            <strong>{wicketAlert.title}</strong>
+            <div>{wicketAlert.body}</div>
+          </div>
+          <button type="button" onClick={() => setWicketAlert(null)}>
+            Dismiss
+          </button>
+        </aside>
+      )}
       {modal && (
         <Dialog
           title={

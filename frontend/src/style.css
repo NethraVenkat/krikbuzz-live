@@ -1348,6 +1348,33 @@ button svg {
   width: auto;
   accent-color: #215c43;
 }
+
+.wicket-notice {
+  position: fixed;
+  inset: auto 1rem 5rem auto;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(27rem, calc(100vw - 2rem));
+  padding: 0.8rem 1rem;
+  border: 1px solid #a9c6b5;
+  border-radius: 0.75rem;
+  background: #f4faf6;
+  color: #143e30;
+  box-shadow: 0 8px 24px #173a2826;
+}
+
+.wicket-notice svg {
+  flex-shrink: 0;
+}
+
+.wicket-notice button {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  min-height: 44px;
+  text-decoration: underline;
+}
 .fan-scroll button:disabled {
   opacity: 0.8;
   cursor: default;

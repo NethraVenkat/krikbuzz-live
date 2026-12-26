@@ -21,6 +21,8 @@ const wicket = {
 test("the live scorecard alerts only for fresh wickets in the subscribed round", async (t) => {
   const storage = new Map();
   const messages = [];
+  const displayed = [];
+  const show = (notice) => displayed.push(notice);
   for (const [name, value] of Object.entries({
     localStorage: {
       getItem: (key) => storage.get(key),
@@ -49,14 +51,15 @@ test("the live scorecard alerts only for fresh wickets in the subscribed round",
     expiresAt: Date.now() + 60000,
     spoilerFree: false,
   });
-  await notifyLiveWicket(ball, "other", false);
-  await notifyLiveWicket({ ...ball, seq: 41 }, "fan", false);
-  await notifyLiveWicket({ ...ball, roundId: 4 }, "fan", false);
-  await notifyLiveWicket({ ...ball, recordedAt: "2025-01-01" }, "fan", false);
-  await notifyLiveWicket({ ...ball, wicket: false }, "fan", false);
-  await notifyLiveWicket(ball, "fan", true);
+  await notifyLiveWicket(ball, "other", false, show);
+  await notifyLiveWicket({ ...ball, seq: 41 }, "fan", false, show);
+  await notifyLiveWicket({ ...ball, roundId: 4 }, "fan", false, show);
+  await notifyLiveWicket({ ...ball, recordedAt: "2025-01-01" }, "fan", false, show);
+  await notifyLiveWicket({ ...ball, wicket: false }, "fan", false, show);
+  await notifyLiveWicket(ball, "fan", true, show);
   saveWicketAlerts("live", "fan", null);
-  await notifyLiveWicket(ball, "fan", false);
+  await notifyLiveWicket(ball, "fan", false, show);
+  assert.deepEqual(displayed, [wicketNotification(ball, true)]);
   assert.deepEqual(messages, [
     { type: "wicket-notification", notification: wicketNotification(ball, true) },
   ]);
