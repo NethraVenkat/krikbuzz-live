@@ -372,8 +372,11 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
   const home = { id: 1, name: "Home", code: "HOM" };
   const away = { id: 2, name: "Away", code: "AWY" };
   let count = 7,
-    fixtureId = 42;
+    fixtureId = 42,
+    upstreamStatus = 200;
   t.mock.method(globalThis, "fetch", async (url) => {
+    if (upstreamStatus !== 200)
+      return new Response(null, { status: upstreamStatus });
     if (url.pathname.endsWith("/livescores"))
       return Response.json({
         data: [{ id: fixtureId, type: "T20", live: true, status: "Live" }],
@@ -410,7 +413,21 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     });
   });
   try {
+    const readiness = async () =>
+      (await replica.app.inject({ url: "/api/feed-status" })).json();
+    assert.equal(
+      (await app.inject({ url: "/api/feed-status" })).json().state,
+      "missing_token",
+    );
+    assert.equal((await readiness()).state, "waiting");
+    upstreamStatus = 403;
+    await assert.rejects(replica.live.sync());
+    assert.equal((await readiness()).state, "plan_access");
+    assert.doesNotMatch(JSON.stringify(await readiness()), /fixture-token/);
+    upstreamStatus = 200;
+    replica.live.retryAfter = 0;
     assert.equal((await replica.live.sync()).length, 7);
+    assert.equal((await readiness()).state, "live");
     const matches = (await replica.app.inject({ url: "/api/matches" })).json();
     assert.equal(matches[0].id, "live");
     assert.equal(matches[0].score.legalBalls, 6);

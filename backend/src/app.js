@@ -78,7 +78,7 @@ export async function buildApp(settings, options = {}) {
     await store.init(options.seed);
     if (live) await live.initLive();
     auth = createAuth(store.db, settings);
-    const ai = options.ai ?? aiService(settings);
+    const ai = options.ai ?? aiService(settings, app.log);
     await app.register(cookie);
     await app.register(rateLimit, { global: false });
     if (settings.serveFrontend) {
@@ -142,6 +142,17 @@ export async function buildApp(settings, options = {}) {
       return { token: result.token, user: result.user };
     }
     app.get("/api/health", async () => ({ status: "ok" }));
+    app.get("/api/feed-status", async (_req, reply) => {
+      reply.header("Cache-Control", "no-store");
+      return live
+        ? live.readiness()
+        : {
+            provider: "sportmonks",
+            configured: false,
+            state: "missing_token",
+            checkedAt: null,
+          };
+    });
     app.get("/api/version", async () => ({
       revision: process.env.RENDER_GIT_COMMIT || "local",
       authVerification: "firebase-public-keys",

@@ -15,6 +15,8 @@ Sportmonks was selected for its documented [fixture ball includes](https://docs.
 
 The server polls Sportmonks every 3.5 seconds, persists reconciled deliveries, and broadcasts them over `/ws?matchId=live&since=N`. Upstream delivery latency and polling mean end-to-end updates can exceed one second. The WebSocket hub distributes a ball once it is stored. Provider quotas and coverage apply.
 
+`GET /api/feed-status` displays the provider readiness without exposing credentials. Check it after deploying to see whether the service is waiting for coverage or whether Sportmonks rejected the token or plan.
+
 This adapter supports ordinary two-innings T20 fixtures. It pauses on inconsistent totals, historical corrections, revised targets, or super overs. The last verified score remains visible while the feed is delayed. Historical corrections require operator reconciliation before resuming. No live data is shown until a valid token and covered fixture are available.
 
 ## Run locally

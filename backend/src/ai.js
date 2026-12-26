@@ -3,6 +3,8 @@ import { batters, clubs } from "../../frontend/src/match.js";
 import { fail } from "./store.js";
 
 const intents = {
+  score:
+    /^(what('?s| is) the (current )?score|how many runs (have been scored|are there) in (this|the current) innings)\??$/i,
   crease:
     /^(who (is|are)( currently)? (batting|at (the )?crease)|who('?s| is) on strike)\??$/i,
   scorer:
@@ -16,7 +18,15 @@ const intents = {
 };
 const refusal =
   "The recorded deliveries cannot answer that question. Ask about the current innings, batters, chase or last completed over.";
-export function aiService({ geminiKey, model }) {
+export function aiService({ geminiKey, model }, log) {
+  let nextWarningAt = 0;
+  function unavailable(reason) {
+    if (Date.now() >= nextWarningAt) {
+      nextWarningAt = Date.now() + 60000;
+      log?.warn({ model, reason }, "Gemini request failed");
+    }
+    return fail(503, "AI service is temporarily unavailable.");
+  }
   async function choose(instruction, data, choices) {
     const url =
       "https://generativelanguage.googleapis.com/v1beta/models/" +
@@ -42,12 +52,12 @@ export function aiService({ geminiKey, model }) {
         signal: AbortSignal.timeout(10000),
       });
     } catch {
-      throw fail(503, "AI service is temporarily unavailable.");
+      throw unavailable("network_or_timeout");
     }
-    if (!response.ok) throw fail(503, "AI service is temporarily unavailable.");
-    const result = await response.json();
+    if (!response.ok) throw unavailable(response.status);
     let value;
     try {
+      const result = await response.json();
       value = JSON.parse(
         result.candidates[0].content.parts
           .filter((p) => !p.thought)
@@ -55,9 +65,9 @@ export function aiService({ geminiKey, model }) {
           .join(""),
       );
     } catch {
-      throw fail(503, "No usable AI response.");
+      throw unavailable("invalid_output");
     }
-    if (!choices.includes(value)) throw fail(503, "No usable AI response.");
+    if (!choices.includes(value)) throw unavailable("unexpected_choice");
     return value;
   }
   return {
@@ -77,14 +87,18 @@ export function aiService({ geminiKey, model }) {
     async ask(question, rows) {
       const b = rows.at(-1),
         q = question.trim();
+      if (!b) return refusal;
       let intent = Object.keys(intents).find((k) => intents[k].test(q));
-      if (geminiKey)
+      if (geminiKey && !intent) {
         intent = await choose(
-          "Classify the entire question into exactly one current-innings intent. crease=current batting pair; scorer=highest batter runs among all batters; over=runs in last completed over; chase=target or runs needed; rate=current run rate; wickets=wickets lost; ball=last delivery outcome. Choose unknown for individual player statistics, past or future scopes, forecasts, external facts, ambiguous, compound or unsupported questions.",
+          "Classify the entire question into exactly one current-innings intent. score=current innings total; crease=current batting pair; scorer=highest batter runs among all batters; over=runs in last completed over; chase=target or runs needed; rate=current run rate; wickets=wickets lost; ball=last delivery outcome. Choose unknown for individual player statistics, past or future scopes, forecasts, external facts, ambiguous, compound or unsupported questions.",
           { question: q },
           [...Object.keys(intents), "unknown"],
-        );
+        ).catch(() => "unknown");
+      }
       const { runs, wickets, legalBalls } = b.scoreAfter;
+      if (intent === "score")
+        return `Innings ${b.innings} is at ${runs}/${wickets} after ${Math.floor(legalBalls / 6)}.${legalBalls % 6} overs.`;
       if (intent === "scorer") {
         const stats = batters(rows),
           top = Math.max(...stats.map((x) => x.runs));
@@ -245,18 +259,16 @@ export function runWorker(store, ai, onCommentary, log) {
         await store.transaction(async (session) => {
           const done = await jobs.deleteOne({ _id: j._id, lease }, { session });
           if (done.deletedCount)
-            await store.db
-              .collection("summaries")
-              .updateOne(
-                {
-                  _id:
-                    store.matchId === "demo"
-                      ? j.seq
-                      : store.matchId + ":" + j.seq,
-                },
-                { $set: { ...summary, matchId: store.matchId } },
-                { upsert: true, session },
-              );
+            await store.db.collection("summaries").updateOne(
+              {
+                _id:
+                  store.matchId === "demo"
+                    ? j.seq
+                    : store.matchId + ":" + j.seq,
+              },
+              { $set: { ...summary, matchId: store.matchId } },
+              { upsert: true, session },
+            );
         });
         onCommentary({ type: "summary", seq: j.seq });
         return;

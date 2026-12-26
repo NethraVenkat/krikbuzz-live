@@ -9,7 +9,14 @@ export async function measure(origin, count = 100, clients = 50) {
     if (!r.ok) throw Error("HTTP " + r.status);
     return r.json();
   };
-  const initial = (await read("/api/matches"))[0].seq,
+  const demoSeq = async () => {
+    const demo = (await read("/api/matches")).find(
+      (match) => match.id === "demo",
+    );
+    if (!demo) throw Error("The simulator match is unavailable.");
+    return demo.seq;
+  };
+  const initial = await demoSeq(),
     peers = [],
     rows = [];
   try {
@@ -32,7 +39,7 @@ export async function measure(origin, count = 100, clients = 50) {
         await once(ws, "open");
       }),
     );
-    const start = (await read("/api/matches"))[0].seq,
+    const start = await demoSeq(),
       end = start + count;
     const deadline = Date.now() + count * 3300 + 10000;
     while (

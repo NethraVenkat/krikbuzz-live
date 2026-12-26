@@ -114,7 +114,7 @@ function Broadcast({ view, sync, live, toggle, step, head }) {
     </section>
   );
 }
-function Hero({ b, view, group }) {
+function Hero({ b, view, group, providerStatus }) {
   const team = clubs[b.team],
     s = b.scoreAfter;
   const recent = group.filter((x) => x.over === b.over);
@@ -128,7 +128,15 @@ function Hero({ b, view, group }) {
         <div className="herotop">
           <span className="pill">
             <i />
-            {view ? "MY BROADCAST" : "LIVE MATCH"}
+            {view
+              ? "MY BROADCAST"
+              : b.source !== "sportmonks"
+                ? "SIMULATION"
+                : providerStatus === "finished"
+                  ? "FINAL SCORE"
+                  : providerStatus === "live"
+                    ? "LIVE MATCH"
+                    : "LAST VERIFIED SCORE"}
           </span>
           <span>
             {b.source === "sportmonks" ? "Sportmonks · T20" : "Simulated T20"}
@@ -280,16 +288,24 @@ export default function App() {
   useEffect(() => {
     if (!apiMode) return;
     let active = true;
+    function openMatch(rows) {
+      const requested = new URLSearchParams(location.search).get("match");
+      selectMatch((rows.find((m) => m.id === requested) || rows[0])?.id);
+      setMatches(rows);
+    }
     api("matches")
       .then((rows) => {
         if (!active) return;
-        const requested = new URLSearchParams(location.search).get("match");
-        const selected = rows.find((m) => m.id === requested) || rows[0];
-        selectMatch(selected?.id);
-        setMatches(rows);
+        save("krikbuzz.api.matches", rows);
+        openMatch(rows);
         setError("");
       })
-      .catch((e) => active && setError(e.message));
+      .catch((e) => {
+        if (!active) return;
+        const saved = read("krikbuzz.api.matches", []);
+        if (saved.length) openMatch(saved);
+        else setError(e.message);
+      });
     return () => {
       active = false;
     };
@@ -305,6 +321,64 @@ export default function App() {
     );
   return <MatchCentre matches={matches} />;
 }
+
+const feedMessages = {
+  missing_token: "The real match feed is awaiting setup.",
+  invalid_token: "The live cricket provider rejected its credentials.",
+  plan_access:
+    "Ball-by-ball access is unavailable on the current provider plan.",
+  waiting: "Checking for a covered T20 match.",
+  waiting_for_covered_t20: "Waiting for a T20 match covered by the provider.",
+  waiting_for_deliveries: "Waiting for verified deliveries from the provider.",
+  rate_limited:
+    "The live cricket provider is temporarily rate-limiting requests.",
+  provider_unavailable: "The live cricket provider is temporarily unavailable.",
+  reconciliation_or_network:
+    "The real match feed is waiting for verified data.",
+  stale: "The live cricket provider is temporarily delayed.",
+};
+
+function LiveFeedNotice({ enabled }) {
+  const [feed, setFeed] = useState(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let controller;
+    const refresh = async () => {
+      if (controller || !navigator.onLine || document.hidden) return;
+      controller = new AbortController();
+      try {
+        setFeed(await api("feed-status", { signal: controller.signal }));
+      } catch {
+        // Keep the last known provider state during a connection interruption.
+      } finally {
+        controller = undefined;
+      }
+    };
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener("online", refresh);
+    return () => {
+      controller?.abort();
+      clearInterval(timer);
+      window.removeEventListener("online", refresh);
+    };
+  }, [enabled]);
+  if (!enabled || !feed) return null;
+  if (feed.state === "live" || feed.state === "finished")
+    return (
+      <div className="notice" role="status">
+        <Radio size={16} />{" "}
+        <a href="?match=live">Open the real match scorecard</a>
+      </div>
+    );
+  const label = feedMessages[feed.state];
+  return label ? (
+    <div className="notice" role="status">
+      <Radio size={16} /> {label}
+    </div>
+  ) : null;
+}
+
 function MatchCentre({ matches }) {
   const { history, status, event, sourceStatus, reconnect } = useFeed(),
     head = history.at(-1)?.seq ?? 0;
@@ -519,9 +593,17 @@ function MatchCentre({ matches }) {
             Provider feed delayed · showing the last verified score.
           </div>
         )}
+        <LiveFeedNotice
+          enabled={apiMode && status === "Connected" && b?.matchId === "demo"}
+        />
         {b ? (
           <>
-            <Hero b={b} group={group} view={view} />
+            <Hero
+              b={b}
+              group={group}
+              view={view}
+              providerStatus={providerStatus}
+            />
             <div className="players">
               <span>
                 <b>At the crease</b> {b.atCrease.filter(Boolean).join(" & ")}

@@ -11,13 +11,16 @@ test("Firebase credentials reject invalid JSON and mismatched projects", () => {
     /FIREBASE_ADMIN_JSON/,
   );
   assert.throws(
-    () => firebaseCredential({
-      projectId: "test",
-      firebaseAdminJson: JSON.stringify({
-        type: "service_account", project_id: "other",
-        client_email: "service@example.test", private_key: "invalid",
+    () =>
+      firebaseCredential({
+        projectId: "test",
+        firebaseAdminJson: JSON.stringify({
+          type: "service_account",
+          project_id: "other",
+          client_email: "service@example.test",
+          private_key: "invalid",
+        }),
       }),
-    }),
     /FIREBASE_ADMIN_JSON/,
   );
   const { privateKey } = generateKeyPairSync("rsa", {
@@ -27,8 +30,10 @@ test("Firebase credentials reject invalid JSON and mismatched projects", () => {
   const credential = firebaseCredential({
     projectId: "test",
     firebaseAdminJson: JSON.stringify({
-      type: "service_account", project_id: "test",
-      client_email: "service@example.test", private_key: privateKey,
+      type: "service_account",
+      project_id: "test",
+      client_email: "service@example.test",
+      private_key: privateKey,
     }),
   });
   assert.equal(typeof credential.getAccessToken, "function");
@@ -61,6 +66,12 @@ test("Gemini requests constrain outputs to permitted facts and fail closed", asy
   assert.equal(summary.source, "gemini");
   selected = "invented claim";
   await assert.rejects(ai.commentary(rows.at(-1)), { statusCode: 503 });
+  assert.match(
+    await ai.ask("What is the current score?", rows),
+    /Innings 2 is at \d+\/\d+/,
+  );
+  assert.match(await ai.ask("What is the wind speed?", rows), /cannot answer/);
+  await assert.rejects(ai.moderate("a fixture message"), { statusCode: 503 });
   assert.ok(
     requests.every((r) => r.generationConfig.responseSchema.type === "STRING"),
   );

@@ -12,7 +12,7 @@ export function config(env = process.env) {
     projectId: env.FIREBASE_PROJECT_ID,
     firebaseAdminJson: env.FIREBASE_ADMIN_JSON,
     geminiKey: env.GEMINI_API_KEY,
-    model: env.GEMINI_MODEL || "gemini-2.5-flash",
+    model: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
     redisUrl: env.REDIS_URL,
     sportmonksToken: env.SPORTMONKS_API_TOKEN,
     sportmonksFixture: env.SPORTMONKS_FIXTURE_ID,

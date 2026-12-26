@@ -3,6 +3,17 @@ import { MatchStore } from "./store.js";
 import { award, bucket } from "../../frontend/src/match.js";
 
 const integer = (n) => Number.isSafeInteger(n) && n >= 0;
+const providerError = (status) =>
+  Object.assign(Error("Sportmonks request failed."), {
+    feedReason:
+      status === 401
+        ? "invalid_token"
+        : status === 403
+          ? "plan_access"
+          : status === 429
+            ? "rate_limited"
+            : "provider_unavailable",
+  });
 const name = (p) =>
   p?.fullname || [p?.firstname, p?.lastname].filter(Boolean).join(" ");
 
@@ -155,19 +166,17 @@ export class SportmonksStore extends MatchStore {
   }
   async initLive() {
     await this.client.connect();
-    await this.db
-      .collection("matches")
-      .updateOne(
-        { _id: this.matchId },
-        {
-          $setOnInsert: {
-            seq: 0,
-            revision: 0,
-            fixtureId: this.fixtureId || null,
-          },
+    await this.db.collection("matches").updateOne(
+      { _id: this.matchId },
+      {
+        $setOnInsert: {
+          seq: 0,
+          revision: 0,
+          fixtureId: this.fixtureId || null,
         },
-        { upsert: true },
-      );
+      },
+      { upsert: true },
+    );
     const head = await this.head();
     if (this.fixtureId && head.fixtureId && head.fixtureId !== this.fixtureId)
       throw Error(
@@ -203,6 +212,15 @@ export class SportmonksStore extends MatchStore {
       openTarget: h.sourceStatus === "live" ? this.target(b) : null,
     };
   }
+  async readiness() {
+    const h = await this.head();
+    return {
+      provider: "sportmonks",
+      configured: true,
+      state: h.feedReason || (h.seq ? h.sourceStatus || "waiting" : "waiting"),
+      checkedAt: h.feedCheckedAt || h.checkedAt || null,
+    };
+  }
   target(b) {
     if (
       !b ||
@@ -216,30 +234,39 @@ export class SportmonksStore extends MatchStore {
       : null;
   }
   async sync() {
+    if (Date.now() < (this.retryAfter || 0)) return [];
     const now = new Date();
-    const lease = await this.db
-      .collection("matches")
-      .findOneAndUpdate(
-        {
-          _id: this.matchId,
-          $or: [
-            { pollUntil: { $exists: false } },
-            { pollUntil: { $lte: now } },
-          ],
-        },
-        { $set: { pollUntil: new Date(Date.now() + 15000) } },
-        { returnDocument: "after" },
-      );
+    const lease = await this.db.collection("matches").findOneAndUpdate(
+      {
+        _id: this.matchId,
+        $or: [{ pollUntil: { $exists: false } }, { pollUntil: { $lte: now } }],
+      },
+      { $set: { pollUntil: new Date(Date.now() + 35000) } },
+      { returnDocument: "after" },
+    );
     if (!lease) return [];
     try {
       return await this.fetchAndSync();
     } catch (e) {
       await this.db
         .collection("matches")
-        .updateOne(
-          { _id: this.matchId, pollUntil: lease.pollUntil },
-          { $set: { sourceStatus: "stale" } },
-        );
+        .updateOne({ _id: this.matchId, pollUntil: lease.pollUntil }, [
+          {
+            $set: {
+              sourceStatus: {
+                $cond: [
+                  { $eq: ["$sourceStatus", "finished"] },
+                  "finished",
+                  "stale",
+                ],
+              },
+              feedReason: e.feedReason || "reconciliation_or_network",
+              feedCheckedAt: new Date(),
+            },
+          },
+        ]);
+      this.retryAfter =
+        Date.now() + (e.feedReason === "rate_limited" ? 60000 : 10000);
       throw e;
     } finally {
       await this.db
@@ -266,8 +293,10 @@ export class SportmonksStore extends MatchStore {
       const response = await fetch(discovery, {
         signal: AbortSignal.timeout(10000),
       });
-      if (!response.ok) throw Error("Sportmonks discovery failed.");
+      if (!response.ok) throw providerError(response.status);
       const fixtures = (await response.json()).data;
+      if (!Array.isArray(fixtures))
+        throw Error("Sportmonks did not return a fixture list.");
       const candidate =
         Array.isArray(fixtures) &&
         fixtures
@@ -279,21 +308,32 @@ export class SportmonksStore extends MatchStore {
               /^T20I?$/i.test(f.type || ""),
           )
           .sort((a, b) => Number(a.id) - Number(b.id))[0];
-      if (!candidate || !integer(candidate.id)) return [];
-      this.fixtureId = String(candidate.id);
-      await this.db
-        .collection("matches")
-        .updateOne(
-          { _id: this.matchId },
-          {
-            $set: {
-              fixtureId: this.fixtureId,
-              fixtureOffset: head.seq,
-              liveRound: (head.liveRound || (head.seq ? 1 : 0)) + 1,
-              sourceStatus: "stale",
+      if (!candidate || !integer(candidate.id)) {
+        await this.db
+          .collection("matches")
+          .updateOne(
+            { _id: this.matchId },
+            {
+              $set: {
+                feedReason: "waiting_for_covered_t20",
+                feedCheckedAt: new Date(),
+              },
             },
+          );
+        return [];
+      }
+      this.fixtureId = String(candidate.id);
+      await this.db.collection("matches").updateOne(
+        { _id: this.matchId },
+        {
+          $set: {
+            fixtureId: this.fixtureId,
+            fixtureOffset: head.seq,
+            liveRound: (head.liveRound || (head.seq ? 1 : 0)) + 1,
+            sourceStatus: "stale",
           },
-        );
+        },
+      );
       head = await this.head();
     }
     const url = new URL(
@@ -305,8 +345,7 @@ export class SportmonksStore extends MatchStore {
       "localteam,visitorteam,balls.score,balls.batsman,balls.bowler,balls.team,runs",
     );
     const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!response.ok)
-      throw Error("Sportmonks request failed with HTTP " + response.status);
+    if (!response.ok) throw providerError(response.status);
     const fixture = (await response.json()).data;
     if (String(fixture?.id) !== this.fixtureId)
       throw Error("Unexpected fixture.");
@@ -317,14 +356,31 @@ export class SportmonksStore extends MatchStore {
       seq: offset + i + 1,
       roundId,
     }));
-    if (!rows.length) return [];
     const storedCount = head.seq - offset;
+    if (!rows.length && !storedCount) {
+      await this.db.collection("matches").updateOne(
+        { _id: this.matchId },
+        {
+          $set: {
+            sourceStatus: fixture.status === "Finished" ? "finished" : "stale",
+            feedReason: "waiting_for_deliveries",
+            feedCheckedAt: new Date(),
+          },
+        },
+      );
+      return [];
+    }
     const status =
       fixture.status === "Finished"
         ? "finished"
         : fixture.live
           ? "live"
           : "stale";
+    const fresh = {
+      sourceStatus: status,
+      checkedAt: new Date(),
+      feedCheckedAt: new Date(),
+    };
     if (rows.length < storedCount)
       throw Error("Provider history is incomplete.");
     const stored = await this.range(offset, head.seq).toArray();
@@ -355,7 +411,7 @@ export class SportmonksStore extends MatchStore {
             .collection("matches")
             .updateOne(
               { _id: this.matchId },
-              { $set: { sourceStatus: status, checkedAt: new Date() } },
+              { $set: fresh, $unset: { feedReason: "" } },
               { session },
             );
         });
@@ -365,7 +421,7 @@ export class SportmonksStore extends MatchStore {
         .collection("matches")
         .updateOne(
           { _id: this.matchId },
-          { $set: { sourceStatus: status, checkedAt: new Date() } },
+          { $set: fresh, $unset: { feedReason: "" } },
         );
       return [];
     }
@@ -373,20 +429,18 @@ export class SportmonksStore extends MatchStore {
       .slice(storedCount)
       .map((b) => ({ ...b, recordedAt: new Date().toISOString() }));
     await this.transaction(async (session) => {
-      const won = await this.db
-        .collection("matches")
-        .updateOne(
-          { _id: this.matchId, seq: head.seq },
-          {
-            $set: {
-              seq: offset + rows.length,
-              sourceStatus: status,
-              checkedAt: new Date(),
-            },
-            $inc: { revision: 1 },
+      const won = await this.db.collection("matches").updateOne(
+        { _id: this.matchId, seq: head.seq },
+        {
+          $set: {
+            seq: offset + rows.length,
+            ...fresh,
           },
-          { session },
-        );
+          $unset: { feedReason: "" },
+          $inc: { revision: 1 },
+        },
+        { session },
+      );
       if (!won.modifiedCount)
         throw Error("Another poller advanced the fixture.");
       await this.db.collection("balls").insertMany(added, { session });
@@ -397,18 +451,16 @@ export class SportmonksStore extends MatchStore {
         );
       for (const b of added) {
         if (b.innings > 1) {
-          await this.db
-            .collection("predictions")
-            .updateMany(
-              {
-                matchId: this.matchId,
-                roundId,
-                innings: b.innings - 1,
-                status: "pending",
-              },
-              { $set: { status: "void", points: 0 } },
-              { session },
-            );
+          await this.db.collection("predictions").updateMany(
+            {
+              matchId: this.matchId,
+              roundId,
+              innings: b.innings - 1,
+              status: "pending",
+            },
+            { $set: { status: "void", points: 0 } },
+            { session },
+          );
         }
         if (!b.legal || b.scoreAfter.legalBalls % 6 !== 0) continue;
         const base = {
@@ -429,19 +481,17 @@ export class SportmonksStore extends MatchStore {
           .toArray();
         const actual = bucket(total.runs);
         for (const pick of ["0-5", "6-10", "11+"])
-          await this.db
-            .collection("predictions")
-            .updateMany(
-              { ...base, bucket: pick, status: "pending" },
-              {
-                $set: {
-                  status: "scored",
-                  actualRuns: total.runs,
-                  points: award(pick, actual),
-                },
+          await this.db.collection("predictions").updateMany(
+            { ...base, bucket: pick, status: "pending" },
+            {
+              $set: {
+                status: "scored",
+                actualRuns: total.runs,
+                points: award(pick, actual),
               },
-              { session },
-            );
+            },
+            { session },
+          );
       }
       if (this.generateCommentary) {
         const completed = [];
