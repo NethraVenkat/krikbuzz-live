@@ -150,7 +150,7 @@ export function normalizeFixture(fixture) {
   return result;
 }
 
-const fingerprint = (b) =>
+const fingerprint = (b, includeRuns = true) =>
   createHash("sha256")
     .update(
       JSON.stringify([
@@ -160,10 +160,11 @@ const fingerprint = (b) =>
         b.striker,
         b.bowler,
         b.legal,
-        b.totalRuns,
         b.wicket,
         b.outName,
-        b.scoreAfter,
+        b.scoreAfter.wickets,
+        b.scoreAfter.legalBalls,
+        ...(includeRuns ? [b.totalRuns, b.scoreAfter.runs] : []),
       ]),
     )
     .digest("hex");
@@ -454,16 +455,36 @@ export class SportmonksStore extends MatchStore {
     const stored = await this.range(offset, head.seq).toArray();
     const corrections = [];
     for (let i = 0; i < stored.length; i++) {
-      if (fingerprint(stored[i]) !== fingerprint(rows[i]))
-        throw Error(
-          "Provider corrected an earlier ball; reconciliation required.",
-        );
-      if (stored[i].batRuns !== rows[i].batRuns) {
-        // Team totals and delivery identity are unchanged by a batting attribution correction.
-        const { seq, batRuns, token, commentary, commentarySource } = rows[i];
+      const previous = stored[i];
+      const current = rows[i];
+      const runsChanged = fingerprint(previous) !== fingerprint(current);
+      if (runsChanged) {
+        const { legalBalls, wickets } = previous.scoreAfter;
+        const openOver = legalBalls < 120 && wickets < 10 && legalBalls % 6 !== 0;
+        const canReviseRuns =
+          i === stored.length - 1 &&
+          openOver &&
+          head.sourceStatus !== "finished" &&
+          !completedChase(previous) &&
+          !completedChase(current) &&
+          fingerprint(previous, false) === fingerprint(current, false);
+        if (!canReviseRuns)
+          throw Error(
+            "Provider corrected an earlier ball; reconciliation required.",
+          );
+      }
+      if (runsChanged || previous.batRuns !== current.batRuns) {
+        const { seq, batRuns, token, totalRuns, scoreAfter, commentary, commentarySource } =
+          current;
         corrections.push({
           seq,
-          changes: { batRuns, token, commentary, commentarySource },
+          changes: {
+            batRuns,
+            token,
+            commentary,
+            commentarySource,
+            ...(runsChanged ? { totalRuns, scoreAfter } : {}),
+          },
         });
       }
     }

@@ -489,6 +489,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     fallbackAvailable = true,
     finished = false,
     correctedAttribution = false,
+    correctedLastRun = false,
     chaseWon = false;
   const providerFetch = t.mock.method(globalThis, "fetch", async (url) => {
     const livescores = url.pathname.endsWith("/livescores");
@@ -507,7 +508,13 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
       status: finished ? "Finished" : "Live",
       localteam: home,
       visitorteam: away,
-      runs: [{ inning: 1, score: 5, wickets: Number(finished) }],
+      runs: [
+        {
+          inning: 1,
+          score: 5 + Number(correctedLastRun && count >= 20),
+          wickets: Number(finished),
+        },
+      ],
       balls: Array.from({ length: count }, (_, i) => {
         const n = Math.max(0, i - 1);
         return {
@@ -521,7 +528,12 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
           batsman: { fullname: "Home Batter" },
           bowler: { fullname: "Away Bowler" },
           score: {
-            runs: i === 0 ? 1 : i === 2 && !correctedAttribution ? 4 : 0,
+            runs:
+              i === 0 || (i === 19 && correctedLastRun)
+                ? 1
+                : i === 2 && !correctedAttribution
+                  ? 4
+                  : 0,
             bye: i === 2 && correctedAttribution ? 4 : 0,
             ball: i !== 0,
             is_wicket: finished && i === count - 1,
@@ -619,6 +631,9 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
       [14, 15, 16, 17, 18, 19],
     );
     assert.equal((await readiness()).state, "live");
+    count = 20;
+    assert.equal((await replica.live.sync()).length, 1);
+    assert.equal((await replica.live.ball(20)).scoreAfter.runs, 5);
     const alerts = "/api/matches/live/wicket-alerts";
     const endpoint = "https://fcm.googleapis.com/fcm/send/sportmonks-test";
     const subscription = {
@@ -634,7 +649,8 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
         200,
       );
     const delivered = t.mock.method(webPush, "sendNotification", async () => {});
-    count = 20;
+    count = 21;
+    correctedLastRun = true;
     finished = true;
     const poller = await buildApp(
       { ...settings, sportmonksToken: "fixture-token", sportmonksFixture: "42" },
@@ -649,10 +665,11 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
       assert.equal(destination.endpoint, endpoint);
       assert.deepEqual(JSON.parse(payload), {
         title: "Wicket!",
-        body: "Home 5/1 · 3.1",
+        body: "Home 6/1 · 3.2",
         url: "/?match=live",
-        tag: "wicket-live-20",
+        tag: "wicket-live-21",
       });
+      assert.equal((await replica.live.ball(20)).scoreAfter.runs, 6);
       assert.equal((await replica.live.snapshot()).status, "finished");
     } finally {
       await poller.app.close();
@@ -683,7 +700,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     finished = false;
     assert.equal((await replica.live.sync()).length, 7);
     const rotated = await replica.live.snapshot();
-    assert.equal(rotated.seq, 27);
+    assert.equal(rotated.seq, 28);
     assert.equal(rotated.roundId, 2);
     chaseWon = true;
     assert.equal((await replica.live.sync()).length, 1);
@@ -695,7 +712,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     fallbackAvailable = false;
     assert.equal((await replica.live.sync()).length, 0);
     assert.equal((await replica.live.snapshot()).status, "finished");
-    assert.equal((await replica.live.head()).seq, 28);
+    assert.equal((await replica.live.head()).seq, 29);
   } finally {
     await replica.app.close();
   }
