@@ -18,6 +18,34 @@ const intents = {
 };
 const refusal =
   "The recorded deliveries cannot answer that question. Ask about the current innings, batters, chase or last completed over.";
+
+function commentaryOptions(ball) {
+  const lines = [ball.commentary];
+  if (ball.wicket) {
+    lines.push("Wicket. " + (ball.outName || ball.striker) + " is out.");
+  } else if (!ball.legal) {
+    lines.push(
+      (ball.token === "Nb" ? "A no-ball from " : "A wide from ") +
+        ball.bowler +
+        " adds an extra.",
+    );
+  } else if (!ball.totalRuns) {
+    lines.push("Dot ball. " + ball.striker + " gets no run.");
+  } else if (!ball.batRuns) {
+    lines.push(
+      ball.totalRuns + (ball.totalRuns === 1 ? " extra." : " extras."),
+    );
+  } else {
+    lines.push(
+      ball.striker +
+        " adds " +
+        ball.batRuns +
+        (ball.batRuns === 1 ? " run." : " runs."),
+    );
+  }
+  return [...new Set(lines)];
+}
+
 export function aiService({ geminiKey, model }, log) {
   let nextWarningAt = 0;
   let nextRequestAt = 0;
@@ -29,7 +57,7 @@ export function aiService({ geminiKey, model }, log) {
     }
     return fail(503, "AI service is temporarily unavailable.");
   }
-  async function choose(instruction, data, choices) {
+  async function generate(instruction, data, responseSchema) {
     if (!canRequest())
       throw fail(503, "AI service is temporarily rate limited.");
     const url =
@@ -50,7 +78,7 @@ export function aiService({ geminiKey, model }, log) {
           generationConfig: {
             temperature: 0,
             responseMimeType: "application/json",
-            responseSchema: { type: "STRING", enum: choices },
+            responseSchema,
           },
         }),
         signal: AbortSignal.timeout(10000),
@@ -80,11 +108,19 @@ export function aiService({ geminiKey, model }, log) {
     } catch {
       throw unavailable("invalid_output");
     }
+    return value;
+  }
+  async function choose(instruction, data, choices) {
+    const value = await generate(instruction, data, {
+      type: "STRING",
+      enum: choices,
+    });
     if (!choices.includes(value)) throw unavailable("unexpected_choice");
     return value;
   }
   return {
     enabled: !!geminiKey,
+    commentaryBatchSize: geminiKey ? 18 : 0,
     canRequest,
     async moderate(text) {
       if (/\b(fuck|shithead|idiot|moron|stupid|asshole|bitch)\b/i.test(text))
@@ -207,24 +243,7 @@ export function aiService({ geminiKey, model }, log) {
       };
     },
     async commentary(b) {
-      const lines = [b.commentary];
-      if (b.wicket)
-        lines.push("Wicket. " + (b.outName || b.striker) + " is out.");
-      else if (!b.legal)
-        lines.push(
-          (b.token === "Nb" ? "A no-ball from " : "A wide from ") +
-            b.bowler +
-            " adds an extra.",
-        );
-      else if (!b.totalRuns)
-        lines.push("Dot ball. " + b.striker + " gets no run.");
-      else
-        lines.push(
-          b.striker +
-            " adds " +
-            b.batRuns +
-            (b.batRuns === 1 ? " run." : " runs."),
-        );
+      const lines = commentaryOptions(b);
       return geminiKey
         ? choose(
             "Write one line of cricket commentary by choosing the most natural supported line from the permitted outputs. Base it only on the supplied delivery.",
@@ -236,29 +255,53 @@ export function aiService({ geminiKey, model }, log) {
               wicket: b.wicket,
               lines,
             },
-            [...new Set(lines)],
+            lines,
           )
         : lines[0];
+    },
+    async commentaryBatch(balls) {
+      const entries = balls.map((ball, i) => [
+        "delivery" + i,
+        commentaryOptions(ball),
+      ]);
+      const required = entries.map(([id]) => id);
+      const properties = Object.fromEntries(
+        entries.map(([id, lines]) => [id, { type: "STRING", enum: lines }]),
+      );
+      const value = await generate(
+        "Choose one commentary line independently for each recorded cricket delivery. Return exactly one of that delivery’s permitted lines. Never transfer a claim from one delivery to another.",
+        Object.fromEntries(entries),
+        { type: "OBJECT", properties, required },
+      );
+      if (
+        !value ||
+        Object.keys(value).length !== entries.length ||
+        entries.some(([id, lines]) => !lines.includes(value[id]))
+      )
+        throw unavailable("unexpected_choice");
+      return entries.map(([id]) => value[id]);
     },
   };
 }
 
 export function runWorker(store, ai, onCommentary, log) {
   const jobs = store.db.collection("jobs");
+  const jobScope = {
+    $or: [
+      { matchId: store.matchId },
+      ...(store.matchId === "demo" ? [{ matchId: { $exists: false } }] : []),
+    ],
+  };
   let stopped = false,
     active;
-  async function processOne() {
+  async function processOne(summaryOnly = false) {
     const lease = randomUUID(),
       now = new Date();
     const j = await jobs.findOneAndUpdate(
       {
         availableAt: { $lte: now },
-        $or: [
-          { matchId: store.matchId },
-          ...(store.matchId === "demo"
-            ? [{ matchId: { $exists: false } }]
-            : []),
-        ],
+        ...jobScope,
+        ...(summaryOnly ? { kind: "summary" } : {}),
       },
       {
         $set: { lease, availableAt: new Date(Date.now() + 45000) },
@@ -318,14 +361,89 @@ export function runWorker(store, ai, onCommentary, log) {
       log.warn({ seq: j.seq }, "Commentary retry scheduled");
     }
   }
+  async function processBatch() {
+    if (!ai.canRequest()) return;
+    const lease = randomUUID();
+    const eligible = {
+      ...jobScope,
+      kind: { $ne: "summary" },
+      availableAt: { $lte: new Date() },
+    };
+    const next = await jobs
+      .find(eligible, { projection: { _id: 1 } })
+      .sort({ seq: -1 })
+      .limit(ai.commentaryBatchSize)
+      .toArray();
+    if (!next.length) return;
+    await jobs.updateMany(
+      { ...eligible, _id: { $in: next.map((job) => job._id) } },
+      {
+        $set: { lease, availableAt: new Date(Date.now() + 45000) },
+        $inc: { attempts: 1 },
+      },
+    );
+    const claimed = await jobs.find({ lease }).toArray();
+    if (!claimed.length) return;
+
+    try {
+      const collection = store.db.collection("balls");
+      const balls = await collection
+        .find({
+          matchId: store.matchId,
+          seq: { $in: claimed.map((job) => job.seq) },
+        })
+        .sort({ seq: 1 })
+        .toArray();
+      const lines = balls.length ? await ai.commentaryBatch(balls) : [];
+      const completed = await store.transaction(async (session) => {
+        const owned = await jobs.find({ lease }, { session }).toArray();
+        if (!owned.length) return [];
+        const sequences = new Set(owned.map((job) => job.seq));
+        const updates = balls
+          .map(({ seq }, i) => ({ seq, commentary: lines[i] }))
+          .filter(({ seq }) => sequences.has(seq));
+        if (updates.length)
+          await collection.bulkWrite(
+            updates.map(({ seq, commentary }) => ({
+              updateOne: {
+                filter: { matchId: store.matchId, seq },
+                update: { $set: { commentary, commentarySource: "gemini" } },
+              },
+            })),
+            { session },
+          );
+        await jobs.deleteMany({ lease }, { session });
+        return updates;
+      });
+      for (const result of completed)
+        onCommentary({ type: "commentary", ...result });
+    } catch {
+      await jobs.updateMany(
+        { lease },
+        { $set: { availableAt: new Date(Date.now() + 60000) } },
+      );
+      log.warn(
+        { match: store.matchId, deliveries: claimed.length },
+        "Commentary batch retry scheduled",
+      );
+    }
+  }
   const timer = setInterval(
     () => {
       if (!active && !stopped && (ai.canRequest?.() ?? true))
-        active = Promise.allSettled(
-          Array.from({ length: ai.enabled ? 3 : 1 }, processOne),
-        ).finally(() => (active = null));
+        active = (
+          ai.commentaryBatchSize
+            ? processOne(true).then(processBatch)
+            : Promise.allSettled(
+                Array.from({ length: ai.enabled ? 3 : 1 }, () => processOne()),
+              )
+        )
+          .catch(() =>
+            log.warn({ match: store.matchId }, "Commentary job check failed"),
+          )
+          .finally(() => (active = null));
     },
-    ai.enabled ? 400 : 1500,
+    ai.commentaryBatchSize ? 18000 : ai.enabled ? 400 : 1500,
   );
   return async () => {
     stopped = true;

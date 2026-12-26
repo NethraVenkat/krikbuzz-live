@@ -2,6 +2,8 @@
 
 A live cricket match centre with a mobile scorecard, ball-by-ball updates, next-over predictions, fan chat, and **My Broadcast**. My Broadcast lets fans align the match centre with a delayed stream and explore the score as of the last delivery they saw.
 
+**Fixtures** supports searching the Sportmonks schedule, saving fixtures on this device, exporting match times, and opening completed scorecards. **Replay** adds a delivery timeline with an over picker and access to watch rooms. Enable wicket alerts from the scorecard to receive a visible alert while following a match. Web Push also attempts delivery when the scorecard is closed, subject to browser permission and delivery.
+
 The public `demo` match simulates T20 deliveries. An optional Sportmonks connection adds a separate real T20 feed. Production uses Firebase Authentication for accounts, MongoDB Atlas for persistence, and Gemini for commentary, match questions, and chat moderation.
 
 ## Real cricket data
@@ -67,6 +69,10 @@ Without an Admin service account, the backend verifies Firebase ID tokens using 
 - Set `API_ORIGIN` to the public URL and run `npm run test:load` in `backend` to check 50 WebSocket clients against the persisted delivery log.
 
 The replay endpoint is `GET /api/matches/demo/balls?since=N`. The raw WebSocket endpoint is `/ws?matchId=demo&since=N`. Authenticated writes use the bearer token returned by `POST /api/auth/signup` or `POST /api/auth/login`.
+
+On reconnect, the socket replays persisted deliveries after the client's last sequence and buffers concurrent live deliveries until replay finishes. The load test reports ordered receipts, raw client latency, estimated clock-adjusted latency, and server time from recording to fan-out. Real Sportmonks updates also depend on the provider's delivery and polling cadence.
+
+The scorecard displays grounded commentary immediately. The worker requests Gemini commentary in batches and validates each answer against options derived from that delivery. Ask computes statistics from stored balls. When moderation cannot reach Gemini, the server keeps unreviewed chat messages out of the room.
 
 ### Fan tools
 

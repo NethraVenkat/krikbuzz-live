@@ -16,6 +16,22 @@ export async function measure(origin, count = 100, clients = 50) {
     if (!demo) throw Error("The simulator match is unavailable.");
     return demo.seq;
   };
+  let clock;
+  for (let i = 0; i < 5; i++) {
+    const sent = Date.now();
+    const response = await fetch(origin + "/api/health", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+    const received = Date.now();
+    const timestamp = response.headers.get("x-krikbuzz-time");
+    await response.arrayBuffer();
+    if (response.ok && timestamp && /^\d+$/.test(timestamp)) {
+      const rtt = received - sent;
+      if (!clock || rtt < clock.rtt)
+        clock = { rtt, offset: (received + sent) / 2 - Number(timestamp) };
+    }
+  }
   const initial = await demoSeq(),
     peers = [],
     rows = [];
@@ -33,6 +49,9 @@ export async function measure(origin, count = 100, clients = 50) {
             rows[i].push({
               seq: b.seq,
               latency: Date.now() - Date.parse(b.recordedAt),
+              recordedToFanout: Number.isFinite(b.fanoutAt)
+                ? b.fanoutAt - Date.parse(b.recordedAt)
+                : null,
             });
         });
         ws.on("error", () => {});
@@ -53,6 +72,7 @@ export async function measure(origin, count = 100, clients = 50) {
     if (actual.length !== count)
       throw Error("Simulator did not produce the requested deliveries.");
     const latencies = [];
+    const fanout = [];
     for (const row of rows) {
       const range = row.filter((b) => b.seq > start && b.seq <= end);
       if (
@@ -61,6 +81,9 @@ export async function measure(origin, count = 100, clients = 50) {
       )
         throw Error("Missing, duplicated or out-of-order delivery.");
       latencies.push(...range.map((b) => b.latency));
+      fanout.push(
+        ...range.map((b) => b.recordedToFanout).filter(Number.isFinite),
+      );
     }
     latencies.sort((a, b) => a - b);
     const quant = (q) => latencies[Math.ceil(q * latencies.length) - 1];
@@ -73,6 +96,15 @@ export async function measure(origin, count = 100, clients = 50) {
       p95Ms: quant(0.95),
       p99Ms: quant(0.99),
       maxMs: latencies.at(-1),
+      ...(clock
+        ? {
+            estimatedClockAdjustedMaxMs: Math.round(
+              latencies.at(-1) - clock.offset,
+            ),
+            clockUncertaintyMs: Math.ceil(clock.rtt / 2),
+          }
+        : {}),
+      ...(fanout.length ? { maxRecordedToFanoutMs: Math.max(...fanout) } : {}),
       maxBallIntervalMs: actual
         .slice(1)
         .reduce(

@@ -166,7 +166,11 @@ export async function buildApp(settings, options = {}) {
       reply.header("Cache-Control", "no-store");
       return { token: result.token, user: result.user };
     }
-    app.get("/api/health", async () => ({ status: "ok" }));
+    app.get("/api/health", async (_req, reply) => {
+      reply.header("Cache-Control", "no-store");
+      reply.header("X-Krikbuzz-Time", Date.now());
+      return { status: "ok" };
+    });
     app.get("/api/feed-status", async (_req, reply) => {
       reply.header("Cache-Control", "no-store");
       return live
@@ -215,10 +219,13 @@ export async function buildApp(settings, options = {}) {
       reply.clearCookie("krikbuzz_refresh", cookies);
       return { ok: true };
     });
-    app.get("/api/matches", async () => [
-      ...(live ? [await live.snapshot()].filter(Boolean) : []),
-      await store.snapshot(),
-    ]);
+    app.get("/api/matches", async () => {
+      const [provider, demo] = await Promise.all([
+        live?.snapshot(),
+        store.snapshot(),
+      ]);
+      return provider ? [provider, demo] : [demo];
+    });
     const base = "/api/matches/:id/";
     app.get(
       base + "replay",

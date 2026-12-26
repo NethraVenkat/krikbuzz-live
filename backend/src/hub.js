@@ -26,7 +26,9 @@ export async function createHub(server, store, settings, log) {
     return true;
   }
   function dispatch(event) {
-    const data = JSON.stringify(event);
+    const data = JSON.stringify(
+      event.type === "ball" ? { ...event, fanoutAt: Date.now() } : event,
+    );
     for (const [peer, state] of clients) {
       if (event.type === "ball") {
         if (state.loading) {
@@ -55,7 +57,7 @@ export async function createHub(server, store, settings, log) {
     }
   }
   function kick() {
-    if (!stopped && !active)
+    if (!stopped && !active && clients.size)
       active = pump()
         .catch((e) => log.error({ err: e }, "Ball reconciliation failed"))
         .finally(() => (active = null));

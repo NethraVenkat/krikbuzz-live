@@ -16,6 +16,7 @@ try {
     socket,
     askedSeq,
     chatAuthorized = false,
+    bootstrappedAt,
     replays = [];
   await page.route("**/api/**", async (route) => {
     const req = route.request(),
@@ -48,6 +49,13 @@ try {
             innings: [],
           },
         ],
+      };
+    } else if (path.endsWith("/replay")) {
+      bootstrappedAt = Number(url.searchParams.get("at"));
+      body = {
+        balls: roundThrough(bootstrappedAt).filter(
+          (ball) => ball.seq <= bootstrappedAt,
+        ),
       };
     } else if (path.endsWith("/balls")) {
       const since = Number(url.searchParams.get("since"));
@@ -82,6 +90,8 @@ try {
   });
   await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
   await page.getByText("Live connection", { exact: true }).waitFor();
+  assert.equal(bootstrappedAt, initialSeq);
+  assert.ok(!replays.includes(0));
   await page
     .getByRole("button", { name: "Match calendar", exact: true })
     .click();
@@ -161,19 +171,35 @@ try {
     await page.getByLabel("Chat message").inputValue(),
     "Moderation fixture",
   );
-  await page.getByRole("link", { name: "Fixtures", exact: true }).first().click();
+  await page
+    .getByRole("link", { name: "Fixtures", exact: true })
+    .first()
+    .click();
   assert.equal(new URL(page.url()).searchParams.get("page"), "fixtures");
   await page.getByRole("searchbox", { name: "Search fixtures" }).fill("Sydney");
-  await page.getByRole("heading", { name: "Sydney Sixers vs Brisbane Heat" }).waitFor();
+  await page
+    .getByRole("heading", { name: "Sydney Sixers vs Brisbane Heat" })
+    .waitFor();
   await page.getByRole("button", { name: "Save fixture", exact: true }).click();
-  await page.getByRole("button", { name: "Saved", exact: true }).first().click();
-  await page.getByRole("heading", { name: "Sydney Sixers vs Brisbane Heat" }).waitFor();
+  await page
+    .getByRole("button", { name: "Saved", exact: true })
+    .first()
+    .click();
+  await page
+    .getByRole("heading", { name: "Sydney Sixers vs Brisbane Heat" })
+    .waitFor();
   await page.goBack();
-  await page.getByRole("heading", { name: "Fan chat", exact: true }).first().waitFor();
+  await page
+    .getByRole("heading", { name: "Fan chat", exact: true })
+    .first()
+    .waitFor();
   await page.getByRole("link", { name: "Replay", exact: true }).first().click();
   const jump = page.getByLabel("Jump to over");
   await jump.selectOption({ index: 0 });
-  assert.equal(await page.getByRole("slider", { name: "Replay position" }).inputValue(), "0");
+  assert.equal(
+    await page.getByRole("slider", { name: "Replay position" }).inputValue(),
+    "0",
+  );
   console.log(
     "API adapter fixtures passed: socket replay, delayed Ask, bearer authorization, moderation feedback, fixture search and save, navigation history, and over jumps.",
   );

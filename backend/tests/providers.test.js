@@ -98,3 +98,33 @@ test("Gemini rate limits pause provider calls while the score still answers", as
   );
   assert.equal(fetchMock.mock.callCount(), 1);
 });
+
+test("Gemini uses a single request to generate bounded commentary for a delivery batch", async (t) => {
+  const ai = aiService({ geminiKey: "fixture", model: "test-model" });
+  let invalid = false;
+  const fetchMock = t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url, options) => {
+      const { required, properties } = JSON.parse(options.body).generationConfig
+        .responseSchema;
+      const output = Object.fromEntries(
+        required.map((key) => [key, properties[key].enum[0]]),
+      );
+      if (invalid) output.delivery1 = "A claim outside the supplied score.";
+      return Response.json({
+        candidates: [
+          { content: { parts: [{ text: JSON.stringify(output) }] } },
+        ],
+      });
+    },
+  );
+  const deliveries = rows.slice(-4);
+  assert.deepEqual(
+    await ai.commentaryBatch(deliveries),
+    deliveries.map(({ commentary }) => commentary),
+  );
+  assert.equal(fetchMock.mock.callCount(), 1);
+  invalid = true;
+  await assert.rejects(ai.commentaryBatch(deliveries), { statusCode: 503 });
+});

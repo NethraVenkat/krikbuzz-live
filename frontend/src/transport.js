@@ -92,7 +92,7 @@ const epoch = apiMode ? 0 : initEpoch();
 export const demoHead = () =>
   initialSeq + Math.max(0, Math.floor((Date.now() - epoch) / TICK));
 const cached = () => read(prefix + "cache", []);
-export function useFeed(onDelivery) {
+export function useFeed(headAtOpen, onDelivery) {
   const delivery = useRef(onDelivery);
   useEffect(() => {
     delivery.current = onDelivery;
@@ -152,19 +152,38 @@ export function useFeed(onDelivery) {
     const connect = async () => {
       try {
         setStatus(navigator.onLine ? "Connecting" : "Offline");
-        const since =
-          activeMatch === "live" && rows.length
-            ? rows[0].seq - 1
-            : (rows.at(-1)?.seq ?? 0);
-        const data = await api("matches/demo/balls?since=" + since, {
-          signal: ac.signal,
-        });
-        if (stopped) return;
-        if (activeMatch === "live" && rows.length) {
-          const recorded = new Map(data.balls.map((b) => [b.seq, b]));
-          rows = rows.map((b) => recorded.get(b.seq) ?? b);
+        const latest = rows.at(-1);
+        if (!latest && headAtOpen) {
+          const data = await api("matches/demo/replay?at=" + headAtOpen, {
+            signal: ac.signal,
+          });
+          if (stopped) return;
+          if (
+            data.balls.at(-1)?.seq !== headAtOpen ||
+            data.balls.some(
+              (ball, i) => i && ball.seq !== data.balls[i - 1].seq + 1,
+            )
+          )
+            throw Error("Incomplete scorecard");
+          rows = data.balls;
+        } else {
+          const firstInRound =
+            activeMatch === "live" && latest
+              ? rows.find((ball) => ball.roundId === latest.roundId)
+              : null;
+          const since = firstInRound
+            ? firstInRound.seq - 1
+            : (latest?.seq ?? 0);
+          const data = await api("matches/demo/balls?since=" + since, {
+            signal: ac.signal,
+          });
+          if (stopped) return;
+          if (firstInRound) {
+            const recorded = new Map(data.balls.map((b) => [b.seq, b]));
+            rows = rows.map((b) => recorded.get(b.seq) ?? b);
+          }
+          for (const b of data.balls) append(b);
         }
-        for (const b of data.balls) append(b);
         publish();
         const url = new URL("/ws", location.href);
         url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -224,7 +243,7 @@ export function useFeed(onDelivery) {
       clearTimeout(timer);
       ws?.close();
     };
-  }, [retry]);
+  }, [retry, headAtOpen]);
   return {
     history,
     status,

@@ -147,6 +147,31 @@ export class MatchStore {
       ? { roundId: b.roundId, innings: b.innings, over: b.over + 1 }
       : null;
   }
+  async settleOver(where, totalRuns, session) {
+    const actual = bucket(totalRuns);
+    const buckets = ["0-5", "6-10", "11+"];
+    await this.db.collection("predictions").updateMany(
+      { ...where, bucket: { $in: buckets }, status: "pending" },
+      [
+        {
+          $set: {
+            status: "scored",
+            actualRuns: totalRuns,
+            points: {
+              $switch: {
+                branches: buckets.map((guess) => ({
+                  case: { $eq: ["$bucket", guess] },
+                  then: award(guess, actual),
+                })),
+                default: 0,
+              },
+            },
+          },
+        },
+      ],
+      { session },
+    );
+  }
   async advance(force = false) {
     return this.transaction(async (session) => {
       const now = Date.now();
@@ -160,10 +185,14 @@ export class MatchStore {
       if (!previous) return null;
       const ball = this.delivery(previous.seq + 1, now);
       await this.db.collection("balls").insertOne({ ...ball }, { session });
-      if (this.generateCommentary)
-        await this.db.collection("jobs").insertOne(this.job(ball), { session });
       const overDone = ball.legal && ball.scoreAfter.legalBalls % 6 === 0;
       const inningsDone = ballAt(ball.seq + 1).innings !== ball.innings;
+      const jobs = [
+        ...(this.generateCommentary ? [this.job(ball)] : []),
+        ...(inningsDone ? [this.summaryJob(ball)] : []),
+      ];
+      if (jobs.length)
+        await this.db.collection("jobs").insertMany(jobs, { session });
       const base = {
         matchId: this.matchId,
         roundId: ball.roundId,
@@ -180,24 +209,12 @@ export class MatchStore {
             { session },
           )
           .toArray();
-        const actual = bucket(total.runs);
-        for (const pick of ["0-5", "6-10", "11+"])
-          await this.db.collection("predictions").updateMany(
-            { ...base, over: ball.over, bucket: pick, status: "pending" },
-            {
-              $set: {
-                status: "scored",
-                actualRuns: total.runs,
-                points: award(pick, actual),
-              },
-            },
-            { session },
-          );
+        await this.settleOver(
+          { ...base, over: ball.over },
+          total.runs,
+          session,
+        );
       }
-      if (inningsDone)
-        await this.db
-          .collection("jobs")
-          .insertOne(this.summaryJob(ball), { session });
       if (inningsDone)
         await this.db
           .collection("predictions")

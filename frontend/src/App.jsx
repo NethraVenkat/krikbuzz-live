@@ -462,11 +462,14 @@ function MatchCentre({ matches }) {
     event,
     sourceStatus,
     reconnect,
-  } = useFeed((delivery) => {
-    notifyLiveWicket(delivery, user?.id, !!view, setWicketAlert).catch(
-      () => {},
-    );
-  });
+  } = useFeed(
+    matches.find((match) => match.id === matchId)?.seq ?? 0,
+    (delivery) => {
+      notifyLiveWicket(delivery, user?.id, !!view, setWicketAlert).catch(
+        () => {},
+      );
+    },
+  );
   const head = currentHistory.at(-1)?.seq ?? 0;
   const history = useMemo(
     () =>

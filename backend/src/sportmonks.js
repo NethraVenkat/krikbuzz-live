@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { MatchStore } from "./store.js";
-import { award, bucket } from "../../frontend/src/match.js";
 
 const integer = (n) => Number.isSafeInteger(n) && n >= 0;
 const deliveryIncludes =
@@ -585,19 +584,7 @@ export class SportmonksStore extends MatchStore {
             { session },
           )
           .toArray();
-        const actual = bucket(total.runs);
-        for (const pick of ["0-5", "6-10", "11+"])
-          await this.db.collection("predictions").updateMany(
-            { ...base, bucket: pick, status: "pending" },
-            {
-              $set: {
-                status: "scored",
-                actualRuns: total.runs,
-                points: award(pick, actual),
-              },
-            },
-            { session },
-          );
+        await this.settleOver(base, total.runs, session);
       }
       if (this.generateCommentary) {
         const completed = [];
