@@ -128,3 +128,27 @@ test("Gemini uses a single request to generate bounded commentary for a delivery
   invalid = true;
   await assert.rejects(ai.commentaryBatch(deliveries), { statusCode: 503 });
 });
+
+test("Gemini falls back to another configured model only during rate limiting", async (t) => {
+  const ai = aiService({
+    geminiKey: "fixture",
+    model: "primary-model",
+    geminiFallbackModel: "backup-model",
+  });
+  const called = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const model = /\/models\/([^:]+):/.exec(url)[1];
+    called.push(model);
+    if (model === "primary-model") return new Response(null, { status: 429 });
+    const schema = JSON.parse(options.body).generationConfig.responseSchema;
+    return Response.json({
+      candidates: [
+        { content: { parts: [{ text: JSON.stringify(schema.enum[0]) }] } },
+      ],
+    });
+  });
+  assert.equal(await ai.commentary(rows.at(-1)), rows.at(-1).commentary);
+  assert.equal(ai.canRequest(), true);
+  assert.equal(await ai.moderate("A routine cricket discussion"), true);
+  assert.deepEqual(called, ["primary-model", "backup-model", "backup-model"]);
+});

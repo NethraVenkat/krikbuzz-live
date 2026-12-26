@@ -55,6 +55,7 @@ Connect this repository to Render as a Docker web service, or use its Blueprint.
 | `FIREBASE_ADMIN_JSON` | Alternative to the secret file, the complete service-account JSON stored as a secret environment variable |
 | `GEMINI_API_KEY` | Server-side Gemini key |
 | `GEMINI_MODEL` | A model enabled for the Gemini project |
+| `GEMINI_FALLBACK_MODEL` | Optional backup Gemini model when the primary is rate-limited. An empty value disables fallback. |
 
 Enable Firebase Email/Password sign-in and allow the hosting region’s outbound addresses in Atlas. Set the health-check path to `/api/health`. Render’s free service may pause when idle.
 

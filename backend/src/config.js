@@ -4,6 +4,7 @@ export function config(env = process.env) {
   if (production && dev)
     throw Error("Local development identity is disabled in production.");
   const webOrigins = env.WEB_ORIGINS || env.RENDER_EXTERNAL_URL;
+  const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
   const settings = {
     localAuth: dev && !env.FIREBASE_WEB_API_KEY,
     uri: env.MONGODB_URI,
@@ -12,7 +13,10 @@ export function config(env = process.env) {
     projectId: env.FIREBASE_PROJECT_ID,
     firebaseAdminJson: env.FIREBASE_ADMIN_JSON,
     geminiKey: env.GEMINI_API_KEY,
-    model: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+    model,
+    geminiFallbackModel:
+      env.GEMINI_FALLBACK_MODEL ??
+      (model === "gemini-3.5-flash-lite" ? "gemini-3-flash-preview" : undefined),
     redisUrl: env.REDIS_URL,
     sportmonksToken: env.SPORTMONKS_API_TOKEN,
     sportmonksFixture: env.SPORTMONKS_FIXTURE_ID,

@@ -928,13 +928,13 @@ button svg {
     gap: 7px;
   }
 }
-@media (721px <= width <= 900px) {
+@media (841px <= width <= 900px) {
   .topnav a svg,
   .calendar-nav {
     display: none;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 840px) {
   .topnav {
     display: none;
   }

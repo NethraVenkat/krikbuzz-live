@@ -465,9 +465,9 @@ function MatchCentre({ matches }) {
   } = useFeed(
     matches.find((match) => match.id === matchId)?.seq ?? 0,
     (delivery) => {
-      notifyLiveWicket(delivery, user?.id, !!view, setWicketAlert).catch(
-        () => {},
-      );
+      notifyLiveWicket(delivery, user?.id, !!view, (notification) => {
+        setWicketAlert({ ...notification, userId: user.id });
+      }).catch(() => {});
     },
   );
   const head = currentHistory.at(-1)?.seq ?? 0;
@@ -600,6 +600,10 @@ function MatchCentre({ matches }) {
     window.addEventListener("popstate", restorePage);
     return () => window.removeEventListener("popstate", restorePage);
   }, []);
+  useEffect(() => {
+    document.title =
+      page === "Match centre" ? "Krikbuzz Live" : page + " | Krikbuzz Live";
+  }, [page]);
   const fixturesPage = page === "Fixtures";
   function navLinks(mobile) {
     return nav.map(([name, Icon, slug, shortName]) => (
@@ -1022,7 +1026,7 @@ function MatchCentre({ matches }) {
       <nav className="mobilenav" aria-label="Mobile navigation">
         {navLinks(true)}
       </nav>
-      {wicketAlert && user && (
+      {wicketAlert && wicketAlert.userId === user?.id && (
         <aside className="wicket-notice">
           <Bell size={18} aria-hidden="true" />
           <div role="status" aria-label="Wicket notification">

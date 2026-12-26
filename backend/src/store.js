@@ -16,6 +16,7 @@ export class MatchStore {
   }
   async init(seed = initialSeq) {
     await this.client.connect();
+    await this.detectDeliveryBatchSupport();
     const db = this.db;
     await Promise.all([
       db
@@ -147,6 +148,49 @@ export class MatchStore {
       ? { roundId: b.roundId, innings: b.innings, over: b.over + 1 }
       : null;
   }
+  async detectDeliveryBatchSupport() {
+    const hello = await this.db.command({ hello: 1 }).catch(() => null);
+    this.bulkDeliveryWrites = (hello?.maxWireVersion ?? 0) >= 25;
+  }
+  async persistDeliveries(balls, jobs, session) {
+    if (this.bulkDeliveryWrites && balls.length && jobs.length) {
+      try {
+        const namespace = this.db.databaseName + ".";
+        await this.client.bulkWrite(
+          [
+            ...balls.map((document) => ({
+              namespace: namespace + "balls",
+              name: "insertOne",
+              document,
+            })),
+            ...jobs.map((document) => ({
+              namespace: namespace + "jobs",
+              name: "insertOne",
+              document,
+            })),
+          ],
+          { session },
+        );
+        return;
+      } catch (error) {
+        const cause = error.cause || error;
+        if (
+          [59, 303].includes(cause.code) ||
+          (cause.code === 8000 &&
+            /bulkWrite.*(not allowed|not supported|unsupported)/i.test(
+              cause.message,
+            ))
+        )
+          this.bulkDeliveryWrites = false;
+        // Let the active transaction abort before a retry uses the compatibility path.
+        throw error;
+      }
+    }
+    if (balls.length)
+      await this.db.collection("balls").insertMany(balls, { session });
+    if (jobs.length)
+      await this.db.collection("jobs").insertMany(jobs, { session });
+  }
   async settleOver(where, totalRuns, session) {
     const actual = bucket(totalRuns);
     const buckets = ["0-5", "6-10", "11+"];
@@ -184,15 +228,13 @@ export class MatchStore {
         );
       if (!previous) return null;
       const ball = this.delivery(previous.seq + 1, now);
-      await this.db.collection("balls").insertOne({ ...ball }, { session });
       const overDone = ball.legal && ball.scoreAfter.legalBalls % 6 === 0;
       const inningsDone = ballAt(ball.seq + 1).innings !== ball.innings;
       const jobs = [
         ...(this.generateCommentary ? [this.job(ball)] : []),
         ...(inningsDone ? [this.summaryJob(ball)] : []),
       ];
-      if (jobs.length)
-        await this.db.collection("jobs").insertMany(jobs, { session });
+      await this.persistDeliveries([{ ...ball }], jobs, session);
       const base = {
         matchId: this.matchId,
         roundId: ball.roundId,

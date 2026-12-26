@@ -175,6 +175,7 @@ export class SportmonksStore extends MatchStore {
   }
   async initLive() {
     await this.client.connect();
+    await this.detectDeliveryBatchSupport();
     await this.db.collection("matches").updateOne(
       { _id: this.matchId },
       {
@@ -548,12 +549,11 @@ export class SportmonksStore extends MatchStore {
           })),
           { session },
         );
-      if (added.length) await collection.insertMany(added, { session });
-      if (this.generateCommentary && added.length)
-        await this.db.collection("jobs").insertMany(
-          added.map((b) => this.job(b)),
-          { session },
-        );
+      await this.persistDeliveries(
+        added,
+        this.generateCommentary ? added.map((ball) => this.job(ball)) : [],
+        session,
+      );
       for (const b of added) {
         if (b.innings > 1) {
           await this.db.collection("predictions").updateMany(

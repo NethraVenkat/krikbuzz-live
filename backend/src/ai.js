@@ -46,23 +46,23 @@ function commentaryOptions(ball) {
   return [...new Set(lines)];
 }
 
-export function aiService({ geminiKey, model }, log) {
+export function aiService({ geminiKey, model, geminiFallbackModel }, log) {
+  const models = [...new Set([model, geminiFallbackModel].filter(Boolean))];
+  const retryAt = new Map();
   let nextWarningAt = 0;
-  let nextRequestAt = 0;
-  const canRequest = () => Date.now() >= nextRequestAt;
-  function unavailable(reason) {
+  const ready = (name) => Date.now() >= (retryAt.get(name) || 0);
+  const canRequest = () => !geminiKey || models.some(ready);
+  function unavailable(reason, name = model, quota) {
     if (Date.now() >= nextWarningAt) {
       nextWarningAt = Date.now() + 60000;
-      log?.warn({ model, reason }, "Gemini request failed");
+      log?.warn({ model: name, reason, quota }, "Gemini request failed");
     }
     return fail(503, "AI service is temporarily unavailable.");
   }
-  async function generate(instruction, data, responseSchema) {
-    if (!canRequest())
-      throw fail(503, "AI service is temporarily rate limited.");
+  async function request(name, instruction, data, responseSchema) {
     const url =
       "https://generativelanguage.googleapis.com/v1beta/models/" +
-      encodeURIComponent(model) +
+      encodeURIComponent(name) +
       ":generateContent";
     let response;
     try {
@@ -84,18 +84,43 @@ export function aiService({ geminiKey, model }, log) {
         signal: AbortSignal.timeout(10000),
       });
     } catch {
-      throw unavailable("network_or_timeout");
+      throw unavailable("network_or_timeout", name);
     }
     if (response.status === 429) {
       const retryAfter = response.headers.get("retry-after");
       const now = Date.now();
-      const retryAt =
+      const retryHeaderAt =
         retryAfter && /^\d+$/.test(retryAfter)
           ? now + Number(retryAfter) * 1000
           : Date.parse(retryAfter);
-      nextRequestAt = Math.max(nextRequestAt, now + 60000, retryAt || 0);
+      const payload = await response.json().catch(() => null);
+      const details = Array.isArray(payload?.error?.details)
+        ? payload.error.details
+        : [];
+      const retrySeconds = Number(
+        /^([0-9.]+)s$/.exec(
+          details.find((detail) => detail.retryDelay)?.retryDelay,
+        )?.[1],
+      );
+      const quota = details
+        .flatMap((detail) =>
+          Array.isArray(detail.violations) ? detail.violations : [],
+        )
+        .map((violation) => violation.quotaId)
+        .filter(
+          (id) => typeof id === "string" && /^[a-z0-9_]{1,90}$/i.test(id),
+        );
+      retryAt.set(
+        name,
+        Math.max(
+          now + 60000,
+          retryHeaderAt || 0,
+          now + (retrySeconds || 0) * 1000,
+        ),
+      );
+      throw unavailable(429, name, quota);
     }
-    if (!response.ok) throw unavailable(response.status);
+    if (!response.ok) throw unavailable(response.status, name);
     let value;
     try {
       const result = await response.json();
@@ -106,9 +131,20 @@ export function aiService({ geminiKey, model }, log) {
           .join(""),
       );
     } catch {
-      throw unavailable("invalid_output");
+      throw unavailable("invalid_output", name);
     }
     return value;
+  }
+  async function generate(instruction, data, responseSchema) {
+    for (const name of models) {
+      if (!ready(name)) continue;
+      try {
+        return await request(name, instruction, data, responseSchema);
+      } catch (error) {
+        if (ready(name)) throw error;
+      }
+    }
+    throw fail(503, "AI service is temporarily rate limited.");
   }
   async function choose(instruction, data, choices) {
     const value = await generate(instruction, data, {
@@ -307,7 +343,10 @@ export function runWorker(store, ai, onCommentary, log) {
         $set: { lease, availableAt: new Date(Date.now() + 45000) },
         $inc: { attempts: 1 },
       },
-      { sort: { availableAt: 1, seq: 1 }, returnDocument: "after" },
+      {
+        sort: summaryOnly ? { seq: -1 } : { availableAt: 1, seq: 1 },
+        returnDocument: "after",
+      },
     );
     if (!j) return;
     try {
@@ -433,7 +472,7 @@ export function runWorker(store, ai, onCommentary, log) {
       if (!active && !stopped && (ai.canRequest?.() ?? true))
         active = (
           ai.commentaryBatchSize
-            ? processOne(true).then(processBatch)
+            ? processBatch().then(() => ai.canRequest() && processOne(true))
             : Promise.allSettled(
                 Array.from({ length: ai.enabled ? 3 : 1 }, () => processOne()),
               )
