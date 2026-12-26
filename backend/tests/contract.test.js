@@ -567,7 +567,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     });
     assert.equal(pick.statusCode, 201, pick.body);
     count = 13;
-    upstreamStatus = 503;
+    upstreamStatus = 400;
     const recovered = await replica.live.sync();
     assert.deepEqual(recovered.map((ball) => ball.seq), [8, 9, 10, 11, 12, 13]);
     assert.equal((await readiness()).state, "live");
@@ -586,6 +586,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
       6,
     );
     count = 19;
+    upstreamStatus = 503;
     fallbackAvailable = false;
     await assert.rejects(replica.live.sync());
     assert.equal((await readiness()).state, "provider_unavailable");

@@ -306,7 +306,8 @@ export class SportmonksStore extends MatchStore {
         throw Error("Unexpected fixture.");
       return fixture;
     } catch (error) {
-      if (!error.retryable) throw error;
+      // The fixture endpoint can return 400 for a match still available in livescores.
+      if (!error.retryable && error.upstreamStatus !== 400) throw error;
       const fixtures = await this.providerData("livescores", deliveryIncludes);
       const fixture =
         Array.isArray(fixtures) &&
