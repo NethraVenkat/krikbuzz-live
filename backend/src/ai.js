@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { batters, clubs } from "../../frontend/src/match.js";
+import {
+  ballAt,
+  batters,
+  clubs,
+  cycleLength,
+} from "../../frontend/src/match.js";
 import { fail } from "./store.js";
 
 const intents = {
@@ -15,6 +20,11 @@ const intents = {
   rate: /^(what('?s| is) the (current )?run rate)\??$/i,
   wickets: /^(how many wickets (have fallen|are down))\??$/i,
   ball: /^(what happened (on |in )(this|the last) (ball|delivery))\??$/i,
+  bowler: /^(who (is|was) bowling|who bowled (the last ball|last))\??$/i,
+  boundaries:
+    /^(how many (boundaries|fours and sixes)( (have been|were) hit)?|how many boundaries (are there )?in this innings)\??$/i,
+  extras:
+    /^(how many extras( have been bowled| were there| are there)?|what (are|were) the extras)\??$/i,
 };
 const refusal =
   "The recorded deliveries cannot answer that question. Ask about the current innings, batters, chase or last completed over.";
@@ -152,7 +162,12 @@ export function aiService(
     }
     return value;
   }
-  async function generate(instruction, data, responseSchema, candidates = models) {
+  async function generate(
+    instruction,
+    data,
+    responseSchema,
+    candidates = models,
+  ) {
     for (const name of candidates) {
       if (!ready(name)) continue;
       try {
@@ -211,7 +226,7 @@ export function aiService(
       let intent = Object.keys(intents).find((k) => intents[k].test(q));
       if (geminiKey && !intent) {
         intent = await choose(
-          "Classify the entire question into exactly one current-innings intent. score=current innings total; crease=current batting pair; scorer=highest batter runs among all batters; over=runs in last completed over; chase=target or runs needed; rate=current run rate; wickets=wickets lost; ball=last delivery outcome. Choose unknown for individual player statistics, past or future scopes, forecasts, external facts, ambiguous, compound or unsupported questions.",
+          "Classify the entire question into one current-innings intent. score=current innings total; crease=current batting pair; scorer=highest batter runs; over=runs in last completed over; chase=target or runs needed; rate=current run rate; wickets=wickets lost; ball=last delivery outcome; bowler=bowler of last ball; boundaries=fours and sixes hit; extras=total extras. Choose unknown for individual player statistics, other innings, forecasts, external facts, ambiguous, compound or unsupported questions.",
           { question: q },
           [...Object.keys(intents), "unknown"],
         ).catch(() => "unknown");
@@ -232,11 +247,28 @@ export function aiService(
           " runs this innings."
         );
       }
-      if (intent === "crease")
-        return b.atCrease.filter(Boolean).join(" and ") + " are at the crease.";
+      const inningsComplete =
+        legalBalls >= 120 || wickets >= 10 || (b.target && runs >= b.target);
+      if (intent === "crease") {
+        if (inningsComplete) return "This innings has ended.";
+        const batters = b.atCrease.filter(Boolean);
+        return batters.length
+          ? batters.join(" and ") +
+              (batters.length === 1 ? " is" : " are") +
+              " at the crease."
+          : refusal;
+      }
       if (intent === "chase")
         return b.target
-          ? (b.teamName || clubs[b.team]?.city || b.team) +
+          ? inningsComplete
+            ? "The chase ended at " +
+              runs +
+              "/" +
+              wickets +
+              ". The target was " +
+              b.target +
+              "."
+            : (b.teamName || clubs[b.team]?.city || b.team) +
               " need " +
               Math.max(0, b.target - runs) +
               " from " +
@@ -251,6 +283,20 @@ export function aiService(
           : "A legal delivery is needed to calculate run rate.";
       if (intent === "wickets") return wickets + " wickets have fallen.";
       if (intent === "ball") return b.commentary;
+      if (intent === "bowler")
+        return b.bowler + " bowled the last recorded delivery.";
+      if (intent === "boundaries") {
+        const fours = rows.filter((ball) => ball.token === "4").length;
+        const sixes = rows.filter((ball) => ball.token === "6").length;
+        return "This innings has " + fours + " fours and " + sixes + " sixes.";
+      }
+      if (intent === "extras") {
+        const extras = rows.reduce(
+          (total, ball) => total + ball.totalRuns - ball.batRuns,
+          0,
+        );
+        return "This innings has " + extras + " extras.";
+      }
       if (intent === "over") {
         const n = Math.floor(legalBalls / 6);
         return n
@@ -365,6 +411,27 @@ export function runWorker(store, ai, onCommentary, log) {
   };
   let stopped = false,
     active;
+  function remember(seq, line) {
+    if (store.matchId !== "demo" || !store.demoCommentary) return;
+    if (commentaryOptions(ballAt(seq)).includes(line))
+      store.demoCommentary.set((seq - 1) % cycleLength, line);
+  }
+  if (ai.enabled && store.matchId === "demo" && store.demoCommentary)
+    active = store.db
+      .collection("balls")
+      .find(
+        { matchId: store.matchId, commentarySource: "gemini" },
+        { projection: { seq: 1, commentary: 1 } },
+      )
+      .sort({ seq: -1 })
+      .limit(cycleLength * 3)
+      .toArray()
+      .then((generated) => {
+        for (const { seq, commentary } of generated.reverse())
+          remember(seq, commentary);
+      })
+      .catch(() => log.warn("Saved simulator commentary could not be loaded"))
+      .finally(() => (active = null));
   async function processOne(summaryOnly = false) {
     const lease = randomUUID(),
       now = new Date();
@@ -406,9 +473,9 @@ export function runWorker(store, ai, onCommentary, log) {
       }
       const b = await store.ball(j.seq);
       const commentary = await ai.commentary(b);
-      await store.transaction(async (session) => {
+      const saved = await store.transaction(async (session) => {
         const done = await jobs.deleteOne({ _id: j._id, lease }, { session });
-        if (!done.deletedCount) return;
+        if (!done.deletedCount) return false;
         await store.db.collection("balls").updateOne(
           { matchId: store.matchId, seq: j.seq },
           {
@@ -419,8 +486,18 @@ export function runWorker(store, ai, onCommentary, log) {
           },
           { session },
         );
+        return true;
       });
-      onCommentary({ type: "commentary", seq: j.seq, commentary });
+      if (saved) {
+        if (ai.enabled) remember(j.seq, commentary);
+        onCommentary({
+          type: "commentary",
+          seq: j.seq,
+          commentary,
+          commentarySource: ai.enabled ? "gemini" : "score-engine",
+          providerRevision: b.providerRevision,
+        });
+      }
     } catch (e) {
       await jobs.updateOne(
         { _id: j._id, lease },
@@ -468,13 +545,27 @@ export function runWorker(store, ai, onCommentary, log) {
         })
         .sort({ seq: 1 })
         .toArray();
-      const lines = balls.length ? await ai.commentaryBatch(balls) : [];
+      const commentary = new Map();
+      const missing = balls.filter((ball) => {
+        const line = store.demoCommentary?.get((ball.seq - 1) % cycleLength);
+        if (line) commentary.set(ball.seq, line);
+        return !line;
+      });
+      if (missing.length) {
+        const lines = await ai.commentaryBatch(missing);
+        for (const [i, ball] of missing.entries())
+          commentary.set(ball.seq, lines[i]);
+      }
       const completed = await store.transaction(async (session) => {
         const owned = await jobs.find({ lease }, { session }).toArray();
         if (!owned.length) return [];
         const sequences = new Set(owned.map((job) => job.seq));
         const updates = balls
-          .map(({ seq }, i) => ({ seq, commentary: lines[i] }))
+          .map(({ seq, providerRevision }) => ({
+            seq,
+            commentary: commentary.get(seq),
+            providerRevision,
+          }))
           .filter(({ seq }) => sequences.has(seq));
         if (updates.length)
           await collection.bulkWrite(
@@ -489,8 +580,14 @@ export function runWorker(store, ai, onCommentary, log) {
         await jobs.deleteMany({ lease }, { session });
         return updates;
       });
-      for (const result of completed)
-        onCommentary({ type: "commentary", ...result });
+      for (const result of completed) {
+        remember(result.seq, result.commentary);
+        onCommentary({
+          type: "commentary",
+          commentarySource: "gemini",
+          ...result,
+        });
+      }
     } catch {
       await jobs.updateMany(
         { lease },

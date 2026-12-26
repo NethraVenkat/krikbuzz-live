@@ -1,6 +1,12 @@
 import { MongoClient } from "mongodb";
 import { randomUUID } from "node:crypto";
-import { award, ballAt, bucket, initialSeq } from "../../frontend/src/match.js";
+import {
+  award,
+  ballAt,
+  bucket,
+  cycleLength,
+  initialSeq,
+} from "../../frontend/src/match.js";
 
 export function fail(statusCode, message) {
   return Object.assign(new Error(message), { statusCode });
@@ -13,6 +19,7 @@ export class MatchStore {
     this.generateCommentary = generateCommentary;
     this.client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
     this.db = this.client.db(database);
+    this.demoCommentary = new Map();
   }
   async init(seed = initialSeq) {
     await this.client.connect();
@@ -70,12 +77,14 @@ export class MatchStore {
     }
   }
   delivery(seq, now) {
+    const commentary = this.demoCommentary.get((seq - 1) % cycleLength);
     return {
       ...ballAt(seq),
       matchId: this.matchId,
       type: "ball",
       recordedAt: new Date(now).toISOString(),
-      commentarySource: "score-engine",
+      ...(commentary ? { commentary } : {}),
+      commentarySource: commentary ? "gemini" : "score-engine",
     };
   }
   job(ball) {
@@ -205,11 +214,15 @@ export class MatchStore {
         .collection("predictions")
         .updateMany(filter, update, { session });
   }
-  overSettlement(where, totalRuns) {
+  overSettlement(where, totalRuns, regrade = false) {
     const actual = bucket(totalRuns);
     const buckets = ["0-5", "6-10", "11+"];
     return {
-      filter: { ...where, bucket: { $in: buckets }, status: "pending" },
+      filter: {
+        ...where,
+        bucket: { $in: buckets },
+        status: regrade ? { $in: ["pending", "scored"] } : "pending",
+      },
       update: [
         {
           $set: {
@@ -229,12 +242,6 @@ export class MatchStore {
       ],
     };
   }
-  async settleOver(where, totalRuns, session) {
-    const { filter, update } = this.overSettlement(where, totalRuns);
-    await this.db
-      .collection("predictions")
-      .updateMany(filter, update, { session });
-  }
   async advance(force = false) {
     return this.transaction(async (session) => {
       const now = Date.now();
@@ -250,7 +257,9 @@ export class MatchStore {
       const overDone = ball.legal && ball.scoreAfter.legalBalls % 6 === 0;
       const inningsDone = ballAt(ball.seq + 1).innings !== ball.innings;
       const jobs = [
-        ...(this.generateCommentary ? [this.job(ball)] : []),
+        ...(this.generateCommentary && ball.commentarySource !== "gemini"
+          ? [this.job(ball)]
+          : []),
         ...(inningsDone ? [this.summaryJob(ball)] : []),
       ];
       const base = {

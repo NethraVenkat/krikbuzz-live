@@ -412,17 +412,24 @@ export async function buildApp(settings, options = {}) {
       let lastSourceStatus;
       const sync = () => {
         if (polling) return;
+        let corrected = false;
         polling = live
-          .sync((correction) =>
-            liveHub.notify({ type: "ball-correction", ...correction }),
+          .sync(
+            (correction) => {
+              corrected = true;
+              liveHub.notify({ type: "ball-correction", ...correction });
+            },
+            (balls) => {
+              for (const ball of balls) {
+                liveHub.notify(ball);
+                queueWicket(ball);
+              }
+              liveHub.notify({ type: "leaderboard", seq: balls.at(-1).seq });
+            },
           )
           .then(async (balls) => {
-            for (const ball of balls) {
-              liveHub.notify(ball);
-              queueWicket(ball);
-            }
-            if (balls.length)
-              liveHub.notify({ type: "leaderboard", seq: balls.at(-1).seq });
+            if (corrected && !balls.length)
+              liveHub.notify({ type: "leaderboard" });
             const status = (await live.head()).sourceStatus;
             if (status && status !== lastSourceStatus) {
               lastSourceStatus = status;
@@ -438,7 +445,10 @@ export async function buildApp(settings, options = {}) {
               },
               "Sportmonks sync failed",
             );
-            if (lastSourceStatus !== "stale") {
+            if (
+              lastSourceStatus !== "stale" &&
+              lastSourceStatus !== "finished"
+            ) {
               lastSourceStatus = "stale";
               liveHub.notify({ type: "source-status", status: "stale" });
             }

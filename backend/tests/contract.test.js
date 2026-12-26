@@ -330,6 +330,42 @@ test("native sockets recover the exact gap before live delivery, including rollo
     ws.terminate();
   }
 });
+test("an opted-in socket acknowledges the end of ordered replay before live balls", async () => {
+  const since = (await store.head()).seq;
+  const delivered = [];
+  const ws = new WebSocket(
+    url.replace("http:", "ws:") +
+      "/ws?matchId=demo&ready=1&since=" +
+      (since - 3),
+  );
+  ws.on("message", (raw) => delivered.push(JSON.parse(raw)));
+  try {
+    const deadline = Date.now() + 3000;
+    while (
+      !delivered.some((event) => event.type === "ready") &&
+      Date.now() < deadline
+    )
+      await delay(15);
+    assert.deepEqual(
+      delivered.map(({ type, seq }) => [type, seq]),
+      [
+        ["ball", since - 2],
+        ["ball", since - 1],
+        ["ball", since],
+        ["ready", since],
+      ],
+    );
+    const ball = await advance(true);
+    while (
+      !delivered.some((event) => event.seq === ball.seq) &&
+      Date.now() < deadline
+    )
+      await delay(15);
+    assert.equal(delivered.at(-1).seq, ball.seq);
+  } finally {
+    ws.terminate();
+  }
+});
 test("restart preserves match cursor, profiles, messages and revocation", async () => {
   const head = (await store.head()).seq;
   await app.close();
@@ -489,6 +525,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     fallbackAvailable = true,
     finished = false,
     correctedAttribution = false,
+    correctedHistoricalRun = false,
     correctedLastRun = false,
     chaseWon = false;
   const providerFetch = t.mock.method(globalThis, "fetch", async (url) => {
@@ -511,7 +548,10 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
       runs: [
         {
           inning: 1,
-          score: 5 + Number(correctedLastRun && count >= 20),
+          score:
+            5 +
+            Number(correctedLastRun && count >= 20) +
+            (correctedHistoricalRun ? 6 : 0),
           wickets: Number(finished),
         },
       ],
@@ -528,15 +568,19 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
           batsman: { fullname: "Home Batter" },
           bowler: {
             fullname:
-              i === 2 && correctedAttribution ? "Corrected Bowler" : "Away Bowler",
+              i === 2 && correctedAttribution
+                ? "Corrected Bowler"
+                : "Away Bowler",
           },
           score: {
             runs:
-              i === 0 || (i === 19 && correctedLastRun)
-                ? 1
-                : i === 2 && !correctedAttribution
-                  ? 4
-                  : 0,
+              i === 7 && correctedHistoricalRun
+                ? 6
+                : i === 0 || (i === 19 && correctedLastRun)
+                  ? 1
+                  : i === 2 && !correctedAttribution
+                    ? 4
+                    : 0,
             bye: i === 2 && correctedAttribution ? 4 : 0,
             ball: i !== 0,
             is_wicket: finished && i === count - 1,
@@ -600,8 +644,13 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     upstreamStatus = 400;
     correctedAttribution = true;
     const corrections = [];
-    const recovered = await replica.live.sync((correction) => corrections.push(correction));
-    assert.deepEqual(recovered.map((ball) => ball.seq), [8, 9, 10, 11, 12, 13]);
+    const recovered = await replica.live.sync((correction) =>
+      corrections.push(correction),
+    );
+    assert.deepEqual(
+      recovered.map((ball) => ball.seq),
+      [8, 9, 10, 11, 12, 13],
+    );
     assert.equal(corrections.length, 1);
     assert.equal(corrections[0].seq, 3);
     assert.equal((await replica.live.ball(3)).batRuns, 0);
@@ -616,6 +665,22 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
       })
     ).json();
     assert.equal(mine.predictions[0].points, 10);
+    correctedHistoricalRun = true;
+    const reviewed = [];
+    assert.equal(
+      (await replica.live.sync((event) => reviewed.push(event))).length,
+      0,
+    );
+    assert.deepEqual(
+      reviewed.map((event) => event.seq),
+      [8, 9, 10, 11, 12, 13],
+    );
+    assert.equal((await replica.live.ball(13)).scoreAfter.runs, 11);
+    const regraded = await replica.live.mine(auth.user.id);
+    assert.equal(regraded[0].actualRuns, 6);
+    assert.equal(regraded[0].points, 3);
+    correctedHistoricalRun = false;
+    assert.equal((await replica.live.sync()).length, 0);
     assert.equal(
       (
         await replica.app.inject({ url: "/api/matches/live/balls?since=7" })
@@ -648,16 +713,30 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     const headers = { authorization: "Bearer " + auth.token };
     for (const route of [alerts, "/api/matches/demo/wicket-alerts"])
       assert.equal(
-        (await replica.app.inject({ method: "POST", url: route, headers, payload: subscription }))
-          .statusCode,
+        (
+          await replica.app.inject({
+            method: "POST",
+            url: route,
+            headers,
+            payload: subscription,
+          })
+        ).statusCode,
         200,
       );
-    const delivered = t.mock.method(webPush, "sendNotification", async () => {});
+    const delivered = t.mock.method(
+      webPush,
+      "sendNotification",
+      async () => {},
+    );
     count = 21;
     correctedLastRun = true;
     finished = true;
     const poller = await buildApp(
-      { ...settings, sportmonksToken: "fixture-token", sportmonksFixture: "42" },
+      {
+        ...settings,
+        sportmonksToken: "fixture-token",
+        sportmonksFixture: "42",
+      },
       { simulate: false, worker: false },
     );
     try {

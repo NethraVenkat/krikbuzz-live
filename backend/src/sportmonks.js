@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { MatchStore } from "./store.js";
 
 const integer = (n) => Number.isSafeInteger(n) && n >= 0;
@@ -149,21 +148,34 @@ export function normalizeFixture(fixture) {
   return result;
 }
 
-const fingerprint = (b, includeRuns = true) =>
-  createHash("sha256")
-    .update(
-      JSON.stringify([
-        b.providerId,
-        b.innings,
-        b.over,
-        b.legal,
-        b.wicket,
-        b.scoreAfter.wickets,
-        b.scoreAfter.legalBalls,
-        ...(includeRuns ? [b.totalRuns, b.scoreAfter.runs] : []),
-      ]),
-    )
-    .digest("hex");
+function sameDelivery(previous, current) {
+  return (
+    previous.providerId === current.providerId &&
+    previous.innings === current.innings &&
+    previous.over === current.over &&
+    previous.legal === current.legal &&
+    previous.wicket === current.wicket &&
+    previous.scoreAfter.wickets === current.scoreAfter.wickets &&
+    previous.scoreAfter.legalBalls === current.scoreAfter.legalBalls
+  );
+}
+
+function resultByOver(rows) {
+  const overs = new Map();
+  for (const ball of rows) {
+    const key = ball.innings + ":" + ball.over;
+    const result = overs.get(key) || {
+      innings: ball.innings,
+      over: ball.over,
+      runs: 0,
+      completed: false,
+    };
+    result.runs += ball.totalRuns;
+    result.completed ||= ball.legal && ball.scoreAfter.legalBalls % 6 === 0;
+    overs.set(key, result);
+  }
+  return overs;
+}
 
 export class SportmonksStore extends MatchStore {
   constructor(uri, database, token, fixtureId, commentary) {
@@ -243,7 +255,7 @@ export class SportmonksStore extends MatchStore {
       ? { roundId: b.roundId, innings: b.innings, over: b.over + 1 }
       : null;
   }
-  async sync(onCorrection) {
+  async sync(onCorrection, onDeliveries) {
     if (Date.now() < (this.retryAfter || 0)) return [];
     const now = new Date();
     const lease = await this.db.collection("matches").findOneAndUpdate(
@@ -256,7 +268,9 @@ export class SportmonksStore extends MatchStore {
     );
     if (!lease) return [];
     try {
-      return await this.fetchAndSync(onCorrection);
+      const balls = await this.fetchAndSync(lease, onCorrection);
+      if (balls.length) onDeliveries?.(balls);
+      return balls;
     } catch (e) {
       await this.db
         .collection("matches")
@@ -308,8 +322,7 @@ export class SportmonksStore extends MatchStore {
         "fixtures/" + fixtureId,
         deliveryIncludes,
       );
-      if (String(fixture?.id) !== fixtureId)
-        throw Error("Unexpected fixture.");
+      if (String(fixture?.id) !== fixtureId) throw Error("Unexpected fixture.");
       return fixture;
     } catch (error) {
       // The fixture endpoint can return 400 for a match still available in livescores.
@@ -324,19 +337,23 @@ export class SportmonksStore extends MatchStore {
   }
   async finishFixture(head, fresh, last) {
     await this.transaction(async (session) => {
-      const changed = await this.db.collection("matches").updateOne(
-        { _id: this.matchId, seq: head.seq, fixtureId: head.fixtureId },
-        { $set: fresh, $unset: { feedReason: "" } },
-        { session },
-      );
+      const changed = await this.db
+        .collection("matches")
+        .updateOne(
+          { _id: this.matchId, seq: head.seq, fixtureId: head.fixtureId },
+          { $set: fresh, $unset: { feedReason: "" } },
+          { session },
+        );
       if (!changed.matchedCount) return;
       if (this.generateCommentary && last) {
         const summary = this.summaryJob(last);
-        await this.db.collection("jobs").updateOne(
-          { _id: summary._id },
-          { $setOnInsert: summary },
-          { upsert: true, session },
-        );
+        await this.db
+          .collection("jobs")
+          .updateOne(
+            { _id: summary._id },
+            { $setOnInsert: summary },
+            { upsert: true, session },
+          );
       }
       await this.db.collection("predictions").updateMany(
         {
@@ -349,8 +366,7 @@ export class SportmonksStore extends MatchStore {
       );
     });
   }
-  async fetchAndSync(onCorrection) {
-    let head = await this.head();
+  async fetchAndSync(head, onCorrection) {
     this.fixtureId = head.fixtureId;
     if (
       !this.fixtureId ||
@@ -373,21 +389,19 @@ export class SportmonksStore extends MatchStore {
           )
           .sort((a, b) => Number(a.id) - Number(b.id))[0];
       if (!candidate || !integer(candidate.id)) {
-        await this.db
-          .collection("matches")
-          .updateOne(
-            { _id: this.matchId },
-            {
-              $set: {
-                feedReason: "waiting_for_covered_t20",
-                feedCheckedAt: new Date(),
-              },
+        await this.db.collection("matches").updateOne(
+          { _id: this.matchId },
+          {
+            $set: {
+              feedReason: "waiting_for_covered_t20",
+              feedCheckedAt: new Date(),
             },
-          );
+          },
+        );
         return [];
       }
       this.fixtureId = String(candidate.id);
-      await this.db.collection("matches").updateOne(
+      head = await this.db.collection("matches").findOneAndUpdate(
         { _id: this.matchId },
         {
           $set: {
@@ -397,8 +411,8 @@ export class SportmonksStore extends MatchStore {
             sourceStatus: "stale",
           },
         },
+        { returnDocument: "after" },
       );
-      head = await this.head();
     }
     let fixture;
     try {
@@ -450,61 +464,47 @@ export class SportmonksStore extends MatchStore {
     if (rows.length < storedCount)
       throw Error("Provider history is incomplete.");
     const stored = await this.range(offset, head.seq).toArray();
-    const corrections = [];
+    const corrections = [],
+      correctedOvers = new Set(),
+      correctedInnings = new Set();
     for (let i = 0; i < stored.length; i++) {
-      const previous = stored[i];
-      const current = rows[i];
-      const runsChanged = fingerprint(previous) !== fingerprint(current);
-      if (runsChanged) {
-        const { legalBalls, wickets } = previous.scoreAfter;
-        const openOver = legalBalls < 120 && wickets < 10 && legalBalls % 6 !== 0;
-        const canReviseRuns =
-          i === stored.length - 1 &&
-          openOver &&
-          head.sourceStatus !== "finished" &&
-          !completedChase(previous) &&
-          !completedChase(current) &&
-          fingerprint(previous, false) === fingerprint(current, false);
-        if (!canReviseRuns)
-          throw Error(
-            "Provider corrected an earlier ball; reconciliation required.",
-          );
-      }
-      const attributionChanged =
+      const previous = stored[i],
+        current = rows[i];
+      if (!sameDelivery(previous, current))
+        throw Error("Provider changed delivery order or structure.");
+      const ballChanged =
         previous.striker !== current.striker ||
+        previous.nonStriker !== current.nonStriker ||
         previous.bowler !== current.bowler ||
         previous.outName !== current.outName ||
-        previous.batRuns !== current.batRuns;
-      if (runsChanged || attributionChanged) {
-        const {
-          seq,
-          striker,
-          nonStriker,
-          bowler,
-          outName,
-          atCrease,
-          batRuns,
-          token,
-          totalRuns,
-          scoreAfter,
-          commentary,
-          commentarySource,
-        } = current;
-        corrections.push({
-          seq,
-          changes: {
-            striker,
-            nonStriker,
-            bowler,
-            outName,
-            atCrease,
-            batRuns,
-            token,
-            commentary,
-            commentarySource,
-            ...(runsChanged ? { totalRuns, scoreAfter } : {}),
-          },
-        });
+        previous.batRuns !== current.batRuns ||
+        previous.token !== current.token ||
+        previous.totalRuns !== current.totalRuns;
+      const changes = {};
+      if (previous.totalRuns !== current.totalRuns)
+        correctedOvers.add(current.innings + ":" + current.over);
+      if (previous.scoreAfter.runs !== current.scoreAfter.runs)
+        changes.scoreAfter = current.scoreAfter;
+      if (previous.target !== current.target) changes.target = current.target;
+      if (ballChanged) {
+        for (const field of [
+          "striker",
+          "nonStriker",
+          "bowler",
+          "outName",
+          "atCrease",
+          "batRuns",
+          "token",
+          "totalRuns",
+          "commentary",
+          "commentarySource",
+        ])
+          changes[field] = current[field];
+        correctedInnings.add(current.innings);
+      }
+      if (Object.keys(changes).length) {
+        changes.providerRevision = head.revision + 1;
+        corrections.push({ seq: current.seq, changes, ballChanged });
       }
     }
     if (rows.length === storedCount && !corrections.length) {
@@ -523,6 +523,35 @@ export class SportmonksStore extends MatchStore {
     const added = rows
       .slice(storedCount)
       .map((b) => ({ ...b, recordedAt: new Date().toISOString() }));
+    const overResults = resultByOver(rows);
+    const finishedOvers = new Set(
+      added
+        .filter((b) => b.legal && b.scoreAfter.legalBalls % 6 === 0)
+        .map((b) => b.innings + ":" + b.over),
+    );
+    const predictionUpdates = [];
+    for (const key of new Set([...finishedOvers, ...correctedOvers])) {
+      const { innings, over, runs, completed } = overResults.get(key);
+      if (completed)
+        predictionUpdates.push(
+          this.overSettlement(
+            { matchId: this.matchId, roundId, innings, over },
+            runs,
+            correctedOvers.has(key),
+          ),
+        );
+    }
+    const second = rows.findIndex((b) => b.innings === 2);
+    if (status === "finished" || (second >= storedCount && second > 0))
+      predictionUpdates.push({
+        filter: {
+          matchId: this.matchId,
+          roundId,
+          ...(status !== "finished" ? { innings: 1 } : {}),
+          status: "pending",
+        },
+        update: { $set: { status: "void", points: 0 } },
+      });
     await this.transaction(async (session) => {
       const won = await this.db.collection("matches").updateOne(
         { _id: this.matchId, seq: head.seq },
@@ -553,64 +582,47 @@ export class SportmonksStore extends MatchStore {
         added,
         this.generateCommentary ? added.map((ball) => this.job(ball)) : [],
         session,
+        predictionUpdates,
       );
-      for (const b of added) {
-        if (b.innings > 1) {
-          await this.db.collection("predictions").updateMany(
-            {
-              matchId: this.matchId,
-              roundId,
-              innings: b.innings - 1,
-              status: "pending",
-            },
-            { $set: { status: "void", points: 0 } },
-            { session },
-          );
-        }
-        if (!b.legal || b.scoreAfter.legalBalls % 6 !== 0) continue;
-        const base = {
-          matchId: this.matchId,
-          roundId,
-          innings: b.innings,
-          over: b.over,
-        };
-        const [total] = await this.db
-          .collection("balls")
-          .aggregate(
-            [
-              { $match: base },
-              { $group: { _id: null, runs: { $sum: "$totalRuns" } } },
-            ],
-            { session },
-          )
-          .toArray();
-        await this.settleOver(base, total.runs, session);
-      }
       if (this.generateCommentary) {
-        const completed = [];
-        const second = rows.findIndex((b) => b.innings === 2);
-        if (second > 0 && second >= storedCount)
-          completed.push(rows[second - 1]);
-        if (status === "finished") completed.push(rows.at(-1));
-        for (const b of completed)
-          await this.db
-            .collection("jobs")
-            .updateOne(
-              { _id: this.summaryJob(b)._id },
-              { $setOnInsert: this.summaryJob(b) },
+        const reset = [];
+        for (const change of corrections)
+          if (change.ballChanged) reset.push(this.job(change));
+        const summaries = [];
+        if (second > 0 && (second >= storedCount || correctedInnings.has(1)))
+          summaries.push(rows[second - 1]);
+        if (status === "finished") summaries.push(rows.at(-1));
+        const jobs = this.db.collection("jobs");
+        for (const b of summaries) {
+          const job = this.summaryJob(b);
+          if (correctedInnings.has(b.innings)) {
+            reset.push(job);
+            await this.db
+              .collection("summaries")
+              .deleteOne({ _id: this.matchId + ":" + b.seq }, { session });
+          } else {
+            await jobs.updateOne(
+              { _id: job._id },
+              { $setOnInsert: job },
               { upsert: true, session },
             );
-      }
-      if (status === "finished")
-        await this.db
-          .collection("predictions")
-          .updateMany(
-            { matchId: this.matchId, roundId, status: "pending" },
-            { $set: { status: "void", points: 0 } },
+          }
+        }
+        if (reset.length)
+          await jobs.bulkWrite(
+            reset.map((job) => ({
+              replaceOne: {
+                filter: { _id: job._id },
+                replacement: job,
+                upsert: true,
+              },
+            })),
             { session },
           );
+      }
     });
-    for (const correction of corrections) onCorrection?.(correction);
+    for (const { seq, changes } of corrections)
+      onCorrection?.({ seq, changes });
     return added;
   }
 }

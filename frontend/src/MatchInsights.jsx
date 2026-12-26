@@ -64,19 +64,23 @@ export function ChaseTrend({ balls, inspect }) {
   );
 }
 
-export function InningsHighlights({ roundId, seq, event, inspect }) {
+export function InningsHighlights({ roundId, seq, revision, event, inspect }) {
   const [result, setResult] = useState(null);
   const summaryEvent = event?.type === "summary" ? event.seq : 0;
   useEffect(() => {
     if (!apiMode || !seq) return;
     const controller = new AbortController();
     api("matches/demo/summaries?asOfSeq=" + seq, { signal: controller.signal })
-      .then((data) => setResult({ roundId, seq, items: data.summaries }))
+      .then((data) =>
+        setResult({ roundId, seq, revision, items: data.summaries }),
+      )
       .catch(() => {});
     return () => controller.abort();
-  }, [roundId, seq, summaryEvent]);
+  }, [roundId, seq, revision, summaryEvent]);
   const items =
-    result?.roundId === roundId && result.seq <= seq
+    result?.roundId === roundId &&
+    result.revision === revision &&
+    result.seq <= seq
       ? result.items.filter((summary) => summary.asOfSeq <= seq)
       : [];
   if (!items.length) return null;

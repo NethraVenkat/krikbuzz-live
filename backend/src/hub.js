@@ -30,21 +30,21 @@ export async function createHub(server, store, settings, log) {
       event.type === "ball" ? { ...event, fanoutAt: Date.now() } : event,
     );
     for (const [peer, state] of clients) {
-      if (event.type === "ball") {
-        if (state.loading) {
-          if (state.pending.length >= 2048) {
-            peer.close(1013, "Retry replay");
-            continue;
-          }
-          state.pending.push(event);
-        } else if (event.seq > state.seq) {
-          if (event.seq !== state.seq + 1) {
-            peer.close(1013, "Repair delivery gap");
-            continue;
-          }
-          if (send(peer, data)) state.seq = event.seq;
+      if (state.loading) {
+        if (state.pending.length >= 2048) {
+          peer.close(1013, "Retry replay");
+          continue;
         }
-      } else if (!state.loading) send(peer, data);
+        if (event.type === "ball" || state.acknowledge)
+          state.pending.push(event);
+      } else if (event.type === "ball") {
+        if (event.seq <= state.seq) continue;
+        if (event.seq !== state.seq + 1) {
+          peer.close(1013, "Repair delivery gap");
+          continue;
+        }
+        if (send(peer, data)) state.seq = event.seq;
+      } else send(peer, data);
     }
   }
   async function pump() {
@@ -129,15 +129,21 @@ export async function createHub(server, store, settings, log) {
       }
       if (stopped || socket.destroyed) return;
       wss.handleUpgrade(req, socket, buffer, (peer) => {
-        const state = { seq: since, loading: true, pending: [], alive: true };
+        const state = {
+          seq: since,
+          loading: true,
+          pending: [],
+          alive: true,
+          acknowledge: url.searchParams.get("ready") === "1",
+        };
         clients.set(peer, state);
         peer.on("pong", () => (state.alive = true));
         peer.on("error", () => peer.terminate());
         peer.on("close", () => clients.delete(peer));
         peer.on("message", () => peer.close(1008, "Use HTTP for writes"));
         const replay = async () => {
-          const high = (await store.head()).seq;
-          for await (const b of store.range(since, high)) {
+          const head = await store.head();
+          for await (const b of store.range(since, head.seq)) {
             if (!send(peer, JSON.stringify(b))) return;
             state.seq = b.seq;
             // Yield to the socket while streaming large histories.
@@ -147,16 +153,29 @@ export async function createHub(server, store, settings, log) {
             )
               await new Promise((r) => setTimeout(r, 10));
           }
-          for (const b of state.pending)
-            if (b.seq > state.seq) {
+          if (state.acknowledge && head.sourceStatus)
+            send(
+              peer,
+              JSON.stringify({
+                type: "source-status",
+                status: head.sourceStatus,
+              }),
+            );
+          for (const b of state.pending) {
+            if (b.type !== "ball") {
+              if (!send(peer, JSON.stringify(b))) return;
+            } else if (b.seq > state.seq) {
               if (b.seq !== state.seq + 1 || !send(peer, JSON.stringify(b))) {
                 peer.close(1013, "Retry replay");
                 return;
               }
               state.seq = b.seq;
             }
+          }
           state.pending = [];
           state.loading = false;
+          if (state.acknowledge)
+            send(peer, JSON.stringify({ type: "ready", seq: state.seq }));
         };
         replay().catch(() => peer.close(1011, "Replay interrupted"));
       });

@@ -76,6 +76,17 @@ test("Gemini requests constrain outputs to permitted facts and fail closed", asy
     await ai.ask("Who has scored the most?", rows),
     /runs this innings/,
   );
+  assert.equal(
+    await ai.ask("How many extras?", rows),
+    "This innings has " +
+      (rows.at(-1).scoreAfter.runs -
+        rows.reduce((sum, ball) => sum + ball.batRuns, 0)) +
+      " extras.",
+  );
+  assert.equal(
+    await ai.ask("Who is bowling?", rows),
+    rows.at(-1).bowler + " bowled the last recorded delivery.",
+  );
   assert.ok(
     requests.every((r) => r.generationConfig.responseSchema.type === "STRING"),
   );

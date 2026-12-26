@@ -151,8 +151,16 @@ export function useFeed(headAtOpen, onDelivery) {
     };
     const connect = async () => {
       try {
-        setStatus(navigator.onLine ? "Connecting" : "Offline");
+        if (!navigator.onLine) {
+          setStatus("Offline");
+          return;
+        }
+        setStatus(rows.length ? "Reconnecting" : "Connecting");
         const latest = rows.at(-1);
+        const firstInRound =
+          activeMatch === "live" && latest
+            ? rows.findIndex((ball) => ball.roundId === latest.roundId)
+            : -1;
         if (!latest && headAtOpen) {
           const data = await api("matches/demo/replay?at=" + headAtOpen, {
             signal: ac.signal,
@@ -166,67 +174,81 @@ export function useFeed(headAtOpen, onDelivery) {
           )
             throw Error("Incomplete scorecard");
           rows = data.balls;
-        } else {
-          const firstInRound =
-            activeMatch === "live" && latest
-              ? rows.find((ball) => ball.roundId === latest.roundId)
-              : null;
-          const since = firstInRound
-            ? firstInRound.seq - 1
-            : (latest?.seq ?? 0);
-          const data = await api("matches/demo/balls?since=" + since, {
-            signal: ac.signal,
-          });
-          if (stopped) return;
-          if (firstInRound) {
-            const recorded = new Map(data.balls.map((b) => [b.seq, b]));
-            rows = rows.map((b) => recorded.get(b.seq) ?? b);
-          }
-          for (const b of data.balls) append(b);
+          publish();
         }
-        publish();
+        if (!navigator.onLine) return;
         const url = new URL("/ws", location.href);
         url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
         url.searchParams.set("matchId", activeMatch);
-        url.searchParams.set("since", rows.at(-1)?.seq ?? 0);
-        ws = new WebSocket(url);
-        ws.onopen = () => !stopped && setStatus("Connected");
-        ws.onmessage = ({ data }) => {
-          if (stopped) return;
+        const since =
+          firstInRound >= 0
+            ? rows[firstInRound].seq - 1
+            : (rows.at(-1)?.seq ?? 0);
+        url.searchParams.set("since", since);
+        url.searchParams.set("ready", "1");
+        const socket = new WebSocket(url);
+        ws = socket;
+        const initialSeq = rows.at(-1)?.seq ?? 0;
+        let ready = false;
+        socket.onmessage = ({ data }) => {
+          if (stopped || socket !== ws) return;
           try {
             const m = JSON.parse(data);
             if (m.type === "ball") {
-              if (m.seq <= (rows.at(-1)?.seq ?? 0)) return;
-              append(m);
+              if (ready && m.seq <= (rows.at(-1)?.seq ?? 0)) return;
+              if (!ready && firstInRound >= 0 && m.seq <= initialSeq) {
+                const index = firstInRound + m.seq - since - 1;
+                if (rows[index]?.seq !== m.seq)
+                  throw Error("Replay order changed");
+                rows[index] = m;
+              } else append(m);
+              if (ready) {
+                publish();
+                delivery.current?.(m);
+              }
+            } else if (m.type === "ready") {
+              if ((rows.at(-1)?.seq ?? 0) !== m.seq)
+                throw Error("Incomplete replay");
+              ready = true;
               publish();
-              delivery.current?.(m);
+              setStatus("Connected");
             } else if (m.type === "commentary") {
               rows = rows.map((b) =>
-                b.seq === m.seq ? { ...b, commentary: m.commentary } : b,
+                b.seq === m.seq &&
+                (m.providerRevision ?? 0) === (b.providerRevision ?? 0)
+                  ? {
+                      ...b,
+                      commentary: m.commentary,
+                      commentarySource: m.commentarySource,
+                    }
+                  : b,
               );
-              publish();
+              if (ready) publish();
             } else if (m.type === "ball-correction") {
               rows = rows.map((b) =>
-                b.seq === m.seq ? { ...b, ...m.changes } : b,
+                b.seq === m.seq &&
+                (m.changes.providerRevision ?? 0) >= (b.providerRevision ?? 0)
+                  ? { ...b, ...m.changes }
+                  : b,
               );
-              publish();
+              if (ready) publish();
             } else if (m.type === "source-status") setSourceStatus(m.status);
             else setEvent(m);
           } catch {
-            ws.close();
+            socket.close();
           }
         };
-        ws.onclose = () => {
-          if (!stopped) {
+        socket.onclose = () => {
+          if (!stopped && socket === ws) {
             setStatus(navigator.onLine ? "Reconnecting" : "Offline");
-            timer = setTimeout(connect, 1500);
+            if (navigator.onLine) timer = setTimeout(connect, 800);
           }
         };
-        ws.onerror = () => ws.close();
+        socket.onerror = () => socket.close();
       } catch {
         if (!stopped) {
           setStatus(navigator.onLine ? "Service unavailable" : "Offline");
-          timer = setTimeout(connect, 3000);
+          if (navigator.onLine) timer = setTimeout(connect, 2200);
         }
       }
     };
@@ -236,12 +258,23 @@ export function useFeed(headAtOpen, onDelivery) {
       if (b.seq !== last + 1) throw Error("Delivery gap");
       rows.push(b);
     }
+    const offline = () => {
+      clearTimeout(timer);
+      setStatus("Offline");
+      ws?.close();
+      ws = undefined;
+    };
+    const online = () => setRetry((value) => value + 1);
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", online);
     connect();
     return () => {
       stopped = true;
       ac.abort();
       clearTimeout(timer);
       ws?.close();
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("online", online);
     };
   }, [retry, headAtOpen]);
   return {

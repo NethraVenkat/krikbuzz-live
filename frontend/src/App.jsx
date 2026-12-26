@@ -7,11 +7,9 @@ import {
   Bell,
   CalendarDays,
   ChevronDown,
-  ChevronRight,
   Flag,
   Layers3,
   ListFilter,
-  MapPin,
   MessageCircle,
   Pause,
   Play,
@@ -20,6 +18,7 @@ import {
   SkipForward,
   Sparkles,
   Target,
+  Trophy,
   UserRound,
   Users,
   WifiOff,
@@ -80,6 +79,14 @@ function pageUrl(slug) {
   return url.pathname + url.search + url.hash;
 }
 const tabs = ["Commentary", "Scorecard", "Key moments"];
+function matchUrl(id) {
+  const url = new URL(location.href);
+  url.searchParams.set("match", id);
+  url.searchParams.delete("at");
+  url.hash = "";
+  return url.pathname + url.search;
+}
+
 function Chip({ b }) {
   return (
     <span
@@ -166,7 +173,7 @@ function Broadcast({ view, sync, live, toggle, step, head, room, tools }) {
     </section>
   );
 }
-function Hero({ b, view, group, providerStatus }) {
+function Hero({ b, view, group, firstInnings, providerStatus }) {
   const team = clubs[b.team],
     s = b.scoreAfter;
   const recent = group.filter((x) => x.over === b.over);
@@ -174,6 +181,9 @@ function Hero({ b, view, group, providerStatus }) {
     s.legalBalls >= 120 ||
     s.wickets === 10 ||
     (b.target > 0 && s.runs >= b.target);
+  const final =
+    !view && providerStatus === "finished" && b.source === "sportmonks";
+  const targetReached = b.target > 0 && s.runs >= b.target;
   return (
     <section className="hero" aria-label="Match scoreboard">
       <div className="heroshade">
@@ -190,56 +200,67 @@ function Hero({ b, view, group, providerStatus }) {
                     ? "LIVE MATCH"
                     : "LAST VERIFIED SCORE"}
           </span>
-          <span>
-            {b.source === "sportmonks" ? "Sportmonks · T20" : "Simulated T20"}
-          </span>
-          <span className="dotsep">·</span>
-          <span>Innings {b.innings}</span>
+          <span>T20 · Innings {b.innings}</span>
         </div>
-        <div className="heroteam">
-          <span className={"shield " + b.team} aria-hidden="true">
-            {b.team === "MUM" ? <Zap size={26} /> : <Flag size={25} />}
-          </span>
-          <h2>
-            {b.teamName || [team?.city, team?.name].filter(Boolean).join(" ")}
-          </h2>
-        </div>
-        <div className="score">
-          <strong>
-            {s.runs}
-            <em>/</em>
-            {s.wickets}
-          </strong>
-          <span>({overs(s.legalBalls)} ov)</span>
-        </div>
-        <div className="chase">
-          <span className="chaseBar" />
-          {done
-            ? b.target
-              ? "Chase complete"
-              : "Innings complete"
-            : b.target
-              ? "Need " +
-                (b.target - s.runs) +
-                " runs from " +
-                (120 - s.legalBalls) +
-                " balls"
-              : "Setting the target"}
-        </div>
-        <div className="opponent">
-          vs{" "}
-          {b.opponentName ||
-            (b.team === "MUM" ? "Bengaluru Blaze" : "Mumbai Mavericks")}{" "}
-          {b.target > 0 && (
-            <>
-              <span>•</span> Target {b.target}
-            </>
-          )}
+        <div className="scorestage">
+          <div>
+            <div className="heroteam">
+              <span className={"shield " + b.team} aria-hidden="true">
+                {b.team === "MUM" ? <Zap size={26} /> : <Flag size={25} />}
+              </span>
+              <h2>
+                {b.teamName ||
+                  [team?.city, team?.name].filter(Boolean).join(" ")}
+              </h2>
+            </div>
+            <div className="score">
+              <strong>
+                {s.runs}
+                <em>/</em>
+                {s.wickets}
+              </strong>
+              <span>({overs(s.legalBalls)} ov)</span>
+            </div>
+            <div className="chase">
+              <span className="chaseBar" />
+              {done || final
+                ? b.target
+                  ? targetReached
+                    ? "Target reached"
+                    : s.runs === b.target - 1
+                      ? "Scores level"
+                      : b.target -
+                        1 -
+                        s.runs +
+                        " runs short of the first innings"
+                  : "Innings complete"
+                : b.target
+                  ? "Need " +
+                    (b.target - s.runs) +
+                    " runs from " +
+                    (120 - s.legalBalls) +
+                    " balls"
+                  : "First innings"}
+            </div>
+          </div>
+          <div className="opponent">
+            <small>{firstInnings ? "First innings" : "Fielding"}</small>
+            <strong>
+              {b.opponentName ||
+                (b.team === "MUM" ? "Bengaluru Blaze" : "Mumbai Mavericks")}
+            </strong>
+            {firstInnings && (
+              <b>
+                {firstInnings.runs}/{firstInnings.wickets}
+                <span>{overs(firstInnings.legalBalls)} ov</span>
+              </b>
+            )}
+          </div>
         </div>
       </div>
       <div className="herobottom">
         <div className="overline">
-          <small>This over</small>
+          <small>Over {b.over}</small>
           <div className="ballstrip">
             {recent.map((x) => (
               <Chip key={x.seq} b={x} />
@@ -257,6 +278,17 @@ function Hero({ b, view, group, providerStatus }) {
           <b>{s.legalBalls ? ((s.runs * 6) / s.legalBalls).toFixed(2) : "—"}</b>
         </div>
       </div>
+      {!(done || final) && (
+        <div className="players">
+          <span>
+            <b>At the crease</b>{" "}
+            {b.atCrease.filter(Boolean).join(" & ") || "Awaiting batter"}
+          </span>
+          <span>
+            <b>Bowler</b> {b.bowler}
+          </span>
+        </div>
+      )}
     </section>
   );
 }
@@ -303,13 +335,25 @@ function Feed({ rows, explain, paused, toggle }) {
         </button>
       </div>
       {filtered.slice(0, count).map((b) => (
-        <article className="delivery" key={b.seq}>
+        <article
+          className={"delivery" + (b.wicket ? " wicket-delivery" : "")}
+          key={b.seq}
+        >
           <span className="ballnumber">{b.label}</span>
           <Chip b={b} />
           <div>
             <strong>
               {short(b.bowler)} to {short(b.striker)}
             </strong>
+            {b.commentarySource === "gemini" && (
+              <span
+                className="commentary-mark"
+                title="Gemini commentary"
+                aria-label="Gemini commentary"
+              >
+                <Sparkles size={12} aria-hidden="true" />
+              </span>
+            )}
             <p>{b.commentary || "Commentary pending."}</p>
           </div>
           <button
@@ -699,62 +743,51 @@ function MatchCentre({ matches }) {
         </div>
       </header>
       <main id="main">
-        <div className="breadcrumb">
-          <span>Cricket</span>
-          <ChevronRight size={13} />
-          <span>T20</span>
-          <ChevronRight size={13} />
-          <b>{page}</b>
-        </div>
         <div className="pagetitle">
           <div>
             <h1>{page}</h1>
-            {!fixturesPage && (
-              <p>
-                <MapPin size={14} />{" "}
-                {b?.matchName || "Mumbai Mavericks vs Bengaluru Blaze"}{" "}
-                <span>·</span>
-                {b?.source === "sportmonks" ? "Provider feed" : "Simulation"}
-              </p>
-            )}
-            {!fixturesPage && matches.length > 1 && (
-              <select
-                aria-label="Select match"
-                value={
-                  matches.find(
-                    (m) =>
-                      m.id ===
-                      new URLSearchParams(location.search).get("match"),
-                  )?.id || matches[0].id
-                }
-                onChange={(e) => {
-                  const url = new URL(location.href);
-                  url.searchParams.set("match", e.target.value);
-                  location.assign(url);
-                }}
-              >
-                {matches.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ·{" "}
-                    {m.source === "sportmonks" ? m.status : "Simulation"}
-                  </option>
-                ))}
-              </select>
-            )}
           </div>
           {!fixturesPage && (
             <span
               className={"status " + (status !== "Connected" ? "warning" : "")}
+              aria-label="Connection status"
             >
               <i />
               {status === "Connected"
                 ? view
                   ? "Broadcast synced"
-                  : "Live connection"
+                  : "Connected"
                 : status}
             </span>
           )}
         </div>
+        {!fixturesPage && apiMode && (
+          <div className="source-strip">
+            <nav aria-label="Match source">
+              {liveMetadata ? (
+                <a
+                  href={matchUrl("live")}
+                  aria-current={matchId === "live" ? "true" : undefined}
+                >
+                  <Trophy size={15} aria-hidden="true" /> Real match
+                </a>
+              ) : (
+                <a href={pageUrl("fixtures")}>
+                  <Trophy size={15} aria-hidden="true" /> Real fixtures
+                </a>
+              )}
+              <a
+                href={matchUrl("demo")}
+                aria-current={matchId === "demo" ? "true" : undefined}
+              >
+                <Activity size={15} aria-hidden="true" /> Simulation
+              </a>
+            </nav>
+            <span className="match-source" title={b?.matchName}>
+              {matchId === "live" ? "Sportmonks" : "Simulated score"}
+            </span>
+          </div>
+        )}
         {!fixturesPage && status !== "Connected" && (
           <div className="notice" role="status">
             <WifiOff size={16} />
@@ -800,14 +833,22 @@ function MatchCentre({ matches }) {
               group={group}
               view={view}
               providerStatus={providerStatus}
+              firstInnings={
+                b.innings === 2
+                  ? balls.findLast((ball) => ball.innings === 1)?.scoreAfter
+                  : undefined
+              }
             />
-            <div className="players">
-              <span>
-                <b>At the crease</b> {b.atCrease.filter(Boolean).join(" & ")}
-              </span>
-              <span>
-                <b>Bowler</b> {b.bowler}
-              </span>
+            <div className="match-actions" aria-label="Match tools">
+              <button onClick={() => setModal("sync")}>
+                <Radio size={16} aria-hidden="true" /> Sync
+              </button>
+              <button onClick={() => setModal("alerts")}>
+                <Bell size={16} aria-hidden="true" /> Wicket alerts
+              </button>
+              <button onClick={() => ask()}>
+                <Sparkles size={16} aria-hidden="true" /> Ask
+              </button>
             </div>
             {missed && !view && (
               <div className="catchup" role="status">
@@ -877,6 +918,11 @@ function MatchCentre({ matches }) {
                         <InningsHighlights
                           roundId={b.roundId}
                           seq={seq}
+                          revision={balls.reduce(
+                            (latest, ball) =>
+                              Math.max(latest, ball.providerRevision ?? 0),
+                            0,
+                          )}
                           event={event}
                           inspect={ask}
                         />

@@ -5,12 +5,13 @@ html {
   color-scheme: light;
 }
 body {
+  margin: 0;
   font:
     15px/1.5 "Segoe UI",
     Arial,
     sans-serif;
   color: #1a302a;
-  background: #f6f7f4;
+  background: #f2f5f0;
   -webkit-font-smoothing: antialiased;
 }
 button,
@@ -47,8 +48,8 @@ h3 {
   line-height: 1.16;
 }
 h1 {
-  font-size: clamp(32px, 3vw, 43px);
-  letter-spacing: -2px;
+  font-size: clamp(27px, 3vw, 38px);
+  letter-spacing: -0.05em;
 }
 h2 {
   font-size: 21px;
@@ -75,12 +76,12 @@ header {
 }
 main,
 .headinner {
-  max-width: 1272px;
+  max-width: 1328px;
   margin: auto;
-  padding-inline: clamp(18px, 4.4vw, 66px);
+  padding-inline: clamp(16px, 3vw, 40px);
 }
 .headinner {
-  height: 74px;
+  height: 65px;
   display: flex;
   align-items: center;
   gap: clamp(22px, 4vw, 65px);
@@ -94,8 +95,6 @@ main,
 .syncBtn,
 .picksubmit,
 .status,
-.breadcrumb,
-.pagetitle p,
 .herotop,
 .pill,
 .heroteam,
@@ -161,28 +160,53 @@ main,
   width: 35px;
   height: 35px;
 }
-.breadcrumb {
-  gap: 7px;
-  color: #708078;
-  font-size: 12px;
-  margin: 24px 0 13px;
-}
-.breadcrumb b {
-  color: #344b40;
-  font-weight: 600;
-}
 .pagetitle {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0 0 22px;
+  margin: 17px 0 11px;
   gap: 14px;
 }
-.pagetitle p {
+.source-strip {
+  margin-bottom: 9px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid #d9e3d8;
+  border-radius: 11px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.source-strip nav,
+.source-strip a,
+.match-actions button {
+  display: flex;
+  align-items: center;
   gap: 6px;
-  color: #62736a;
-  font-size: 13px;
-  margin-top: 7px;
+}
+.source-strip a {
+  color: #425c4d;
+  border-radius: 7px;
+  padding: 6px 10px;
+  min-height: 34px;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.source-strip a[aria-current] {
+  background: #143a2b;
+  color: #f3ffdf;
+}
+.match-source {
+  color: #486154;
+  font-size: 12px;
+  font-weight: 620;
+  text-align: right;
+}
+.match-actions {
+  display: none;
 }
 .status {
   gap: 7px;
@@ -208,16 +232,16 @@ main,
   background: #fff0d4;
 }
 .hero {
-  border-radius: 19px;
+  border-radius: 16px;
   overflow: hidden;
   isolation: isolate;
   background-color: #102c2e;
   background-image:
     linear-gradient(
       90deg,
-      rgba(5, 28, 28, 0.96),
-      rgba(7, 31, 34, 0.82) 35%,
-      rgba(5, 27, 35, 0.16) 76%
+      rgba(4, 26, 24, 0.98),
+      rgba(8, 38, 34, 0.84) 43%,
+      rgba(6, 34, 33, 0.5) 78%
     ),
     url("/stadium.jpg");
   background-size: cover;
@@ -226,7 +250,7 @@ main,
   box-shadow: 0 4px 12px #193a2610;
 }
 .heroshade {
-  padding: 21px 30px 20px;
+  padding: 16px 23px 14px;
 }
 .herotop {
   gap: 10px;
@@ -252,7 +276,7 @@ main,
 }
 .heroteam {
   gap: 10px;
-  margin: 16px 0 1px;
+  margin: 10px 0 1px;
 }
 .shield {
   display: grid;
@@ -307,13 +331,37 @@ main,
   background: #cbeb7b;
   border-radius: 3px;
 }
+.scorestage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 230px);
+  align-items: end;
+  gap: 14px;
+}
 .opponent {
-  font-size: 12px;
-  margin-top: 3px;
-  color: #c7d6cd;
+  display: grid;
+  gap: 3px;
+  color: #e7f2e5;
+  background: #071f1cc9;
+  border: 1px solid #cdede23a;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.opponent small {
+  color: #b4ccbc;
+  font-weight: 600;
+}
+.opponent strong {
+  line-height: 1.2;
+}
+.opponent > b {
+  font-size: 23px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 .opponent span {
-  padding: 0 6px;
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 500;
 }
 .herobottom {
   display: flex;
@@ -321,7 +369,7 @@ main,
   justify-content: space-between;
   background: #0a2524de;
   border-top: 1px solid #ffffff29;
-  padding: 10px 30px;
+  padding: 8px 23px;
   gap: 10px;
 }
 .overline,
@@ -391,8 +439,8 @@ main,
   display: grid;
   grid-template-columns: minmax(0, 1.9fr) minmax(265px, 0.88fr);
   align-items: start;
-  gap: 22px;
-  margin-top: 22px;
+  gap: 14px;
+  margin-top: 13px;
 }
 .leftcol,
 aside {
@@ -400,7 +448,7 @@ aside {
 }
 aside {
   display: grid;
-  gap: 15px;
+  gap: 11px;
 }
 .card,
 .askcard,
@@ -417,7 +465,7 @@ aside {
   display: flex;
   gap: 4px;
   padding: 5px;
-  margin-bottom: 14px;
+  margin-bottom: 8px;
   background: #e9ede6;
   border: 0;
   border-radius: 11px;
@@ -442,7 +490,7 @@ aside {
   overflow: hidden;
 }
 .feedhead {
-  padding: 18px 21px;
+  padding: 12px 17px;
   gap: 9px;
   border-bottom: 1px solid #e3e8e0;
 }
@@ -479,11 +527,21 @@ aside {
   grid-template-columns: 38px 34px minmax(0, 1fr) 26px;
   align-items: start;
   gap: 11px;
-  padding: 16px 20px;
+  padding: 11px 16px;
   border-bottom: 1px solid #e7ebe5;
 }
 .delivery:last-child {
   border: 0;
+}
+.delivery.wicket-delivery {
+  background: #fff8f3;
+  box-shadow: inset 3px 0 #bc654d;
+}
+.commentary-mark {
+  display: inline-flex;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: #604293;
 }
 .ballnumber {
   font-size: 13px;
@@ -951,7 +1009,6 @@ button svg {
     width: 100%;
   }
   .layout aside {
-    order: -1;
     display: block;
   }
   .layout aside > .prediction,
@@ -1023,22 +1080,17 @@ button svg {
   .mobilenav .active {
     color: #245b3a;
     font-weight: 750;
+    background: #e9f2e5;
+    border-radius: 8px;
   }
   .heroshade {
-    padding: 17px 18px;
+    padding: 11px 12px 10px;
   }
   .herobottom {
-    padding: 9px 16px;
-  }
-  .breadcrumb {
-    margin: 14px 0 8px;
+    padding: 8px 12px;
   }
   .pagetitle {
-    margin-bottom: 15px;
-  }
-  .pagetitle p {
-    font-size: 11px;
-    flex-wrap: wrap;
+    margin: 11px 0 8px;
   }
   .status {
     font-size: 10px;
@@ -1053,7 +1105,7 @@ button svg {
     margin-top: 13px;
   }
   .heroteam h2 {
-    font-size: 24px;
+    font-size: clamp(17px, 4.9vw, 24px);
   }
   .headtools {
     gap: 9px;
@@ -1063,7 +1115,7 @@ button svg {
     padding: 6px 9px;
   }
   .score strong {
-    font-size: 59px;
+    font-size: clamp(39px, 12vw, 59px);
   }
   .matchtabs button {
     font-size: 12px;
@@ -1106,7 +1158,49 @@ button svg {
   }
   .headinner,
   main {
-    padding-inline: 15px;
+    padding-inline: 11px;
+  }
+  .match-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    margin-top: 7px;
+  }
+  .match-actions button {
+    justify-content: center;
+    border: 1px solid #d9e3d8;
+    border-radius: 8px;
+    background: white;
+    font-size: 11px;
+    font-weight: 700;
+    min-height: 39px;
+    padding: 5px;
+  }
+  .scorestage {
+    grid-template-columns: minmax(0, 1fr) minmax(78px, 31%);
+    gap: 7px;
+  }
+  .opponent {
+    padding: 6px 7px;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .opponent > b {
+    font-size: 17px;
+  }
+  .opponent small,
+  .opponent span {
+    font-size: 10px;
+  }
+  .score {
+    flex-wrap: wrap;
+    gap: 3px 6px;
+  }
+  .shield {
+    display: none;
+  }
+  .layout {
+    margin-top: 8px;
   }
 }
 @media (max-width: 390px) {
@@ -1151,9 +1245,10 @@ button svg {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px 22px;
-  padding: 10px 2px 0;
-  color: #4f6256;
+  gap: 3px 15px;
+  padding: 6px clamp(12px, 2vw, 23px);
+  background: #e8f0e5;
+  color: #2c4a3b;
   font-size: 12px;
 }
 .players b {

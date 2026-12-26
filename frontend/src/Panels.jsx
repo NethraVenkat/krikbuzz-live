@@ -328,7 +328,7 @@ export function Ask({ balls }) {
         {[
           "Who is at the crease?",
           "Who is the top scorer?",
-          "How many runs in the last over?",
+          apiMode ? "How many extras?" : "How many runs in the last over?",
         ].map((x) => (
           <button disabled={busy} key={x} onClick={() => ask(x)}>
             {x}
