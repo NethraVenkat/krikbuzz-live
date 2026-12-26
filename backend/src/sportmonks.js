@@ -157,11 +157,8 @@ const fingerprint = (b, includeRuns = true) =>
         b.providerId,
         b.innings,
         b.over,
-        b.striker,
-        b.bowler,
         b.legal,
         b.wicket,
-        b.outName,
         b.scoreAfter.wickets,
         b.scoreAfter.legalBalls,
         ...(includeRuns ? [b.totalRuns, b.scoreAfter.runs] : []),
@@ -473,12 +470,34 @@ export class SportmonksStore extends MatchStore {
             "Provider corrected an earlier ball; reconciliation required.",
           );
       }
-      if (runsChanged || previous.batRuns !== current.batRuns) {
-        const { seq, batRuns, token, totalRuns, scoreAfter, commentary, commentarySource } =
-          current;
+      const attributionChanged =
+        previous.striker !== current.striker ||
+        previous.bowler !== current.bowler ||
+        previous.outName !== current.outName ||
+        previous.batRuns !== current.batRuns;
+      if (runsChanged || attributionChanged) {
+        const {
+          seq,
+          striker,
+          nonStriker,
+          bowler,
+          outName,
+          atCrease,
+          batRuns,
+          token,
+          totalRuns,
+          scoreAfter,
+          commentary,
+          commentarySource,
+        } = current;
         corrections.push({
           seq,
           changes: {
+            striker,
+            nonStriker,
+            bowler,
+            outName,
+            atCrease,
             batRuns,
             token,
             commentary,

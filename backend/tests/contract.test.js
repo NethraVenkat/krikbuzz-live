@@ -526,7 +526,10 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
           batsman_id: 11,
           bowler_id: 21,
           batsman: { fullname: "Home Batter" },
-          bowler: { fullname: "Away Bowler" },
+          bowler: {
+            fullname:
+              i === 2 && correctedAttribution ? "Corrected Bowler" : "Away Bowler",
+          },
           score: {
             runs:
               i === 0 || (i === 19 && correctedLastRun)
@@ -602,6 +605,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     assert.equal(corrections.length, 1);
     assert.equal(corrections[0].seq, 3);
     assert.equal((await replica.live.ball(3)).batRuns, 0);
+    assert.equal((await replica.live.ball(3)).bowler, "Corrected Bowler");
     assert.equal((await replica.live.ball(3)).scoreAfter.runs, 5);
     assert.equal((await readiness()).state, "live");
     assert.equal((await replica.live.sync()).length, 0);
