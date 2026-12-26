@@ -408,11 +408,13 @@ export async function buildApp(settings, options = {}) {
         polling = live
           .sync()
           .then(async (balls) => {
-            for (const ball of balls) liveHub.notify(ball);
+            for (const ball of balls) {
+              liveHub.notify(ball);
+              queueWicket(ball);
+            }
             if (balls.length)
               liveHub.notify({ type: "leaderboard", seq: balls.at(-1).seq });
             const status = (await live.head()).sourceStatus;
-            if (status === "live") for (const ball of balls) queueWicket(ball);
             if (status && status !== lastSourceStatus) {
               lastSourceStatus = status;
               liveHub.notify({ type: "source-status", status });

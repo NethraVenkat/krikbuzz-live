@@ -167,6 +167,15 @@ export async function registerWicketAlerts(
       } catch (error) {
         if ([404, 410].includes(error.statusCode))
           await subs.deleteOne({ _id: row._id, endpoint: row.endpoint });
+        else
+          app.log.warn(
+            {
+              match: ball.matchId,
+              seq: ball.seq,
+              upstreamStatus: error.statusCode,
+            },
+            "Web Push delivery failed",
+          );
       }
     };
     let batch = [];

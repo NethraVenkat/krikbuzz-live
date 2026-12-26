@@ -557,6 +557,7 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
   const [spoilerFree, setSpoilerFree] = useState(true);
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
+  const alertsPath = "matches/" + encodeURIComponent(match) + "/wicket-alerts";
   const supported =
     typeof Notification !== "undefined" &&
     "serviceWorker" in navigator &&
@@ -578,7 +579,7 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
       let sub = await reg.pushManager.getSubscription();
       if (!subscribe) {
         if (sub)
-          await api("matches/demo/wicket-alerts/stop", {
+          await api(alertsPath + "/stop", {
             body: { endpoint: sub.endpoint },
           });
         setFeedback("Wicket alerts stopped for this match on this device.");
@@ -594,7 +595,7 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
         });
       }
       const payload = sub.toJSON();
-      await api("matches/demo/wicket-alerts", {
+      await api(alertsPath, {
         body: { endpoint: payload.endpoint, keys: payload.keys, spoilerFree },
       });
       setFeedback("Wicket alerts enabled for this match on this device.");

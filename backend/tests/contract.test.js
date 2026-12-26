@@ -7,6 +7,7 @@ import { join, dirname, basename, resolve } from "node:path";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
+import webPush from "web-push";
 import { buildApp } from "../src/app.js";
 import { config } from "../src/config.js";
 import { launchMongo } from "../scripts/local-mongo.js";
@@ -485,7 +486,8 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
   let count = 7,
     fixtureId = 42,
     upstreamStatus = 200,
-    fallbackAvailable = true;
+    fallbackAvailable = true,
+    finished = false;
   const providerFetch = t.mock.method(globalThis, "fetch", async (url) => {
     const livescores = url.pathname.endsWith("/livescores");
     if (livescores && !url.searchParams.has("include"))
@@ -499,11 +501,11 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     const fixture = {
       id: fixtureId,
       type: "T20",
-      live: true,
-      status: "Live",
+      live: !finished,
+      status: finished ? "Finished" : "Live",
       localteam: home,
       visitorteam: away,
-      runs: [{ inning: 1, score: 5, wickets: 0 }],
+      runs: [{ inning: 1, score: 5, wickets: Number(finished) }],
       balls: Array.from({ length: count }, (_, i) => {
         const n = Math.max(0, i - 1);
         return {
@@ -519,7 +521,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
           score: {
             runs: i === 0 ? 1 : i === 2 ? 4 : 0,
             ball: i !== 0,
-            is_wicket: false,
+            is_wicket: finished && i === count - 1,
           },
         };
       }),
@@ -595,6 +597,51 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
       [14, 15, 16, 17, 18, 19],
     );
     assert.equal((await readiness()).state, "live");
+    const alerts = "/api/matches/live/wicket-alerts";
+    const endpoint = "https://fcm.googleapis.com/fcm/send/sportmonks-test";
+    const subscription = {
+      endpoint,
+      keys: { p256dh: "a".repeat(87), auth: "b".repeat(22) },
+      spoilerFree: false,
+    };
+    const headers = { authorization: "Bearer " + auth.token };
+    for (const route of [alerts, "/api/matches/demo/wicket-alerts"])
+      assert.equal(
+        (await replica.app.inject({ method: "POST", url: route, headers, payload: subscription }))
+          .statusCode,
+        200,
+      );
+    const delivered = t.mock.method(webPush, "sendNotification", async () => {});
+    count = 20;
+    finished = true;
+    const poller = await buildApp(
+      { ...settings, sportmonksToken: "fixture-token", sportmonksFixture: "42" },
+      { simulate: false, worker: false },
+    );
+    try {
+      const deadline = Date.now() + 5000;
+      while (!delivered.mock.callCount() && Date.now() < deadline)
+        await delay(30);
+      assert.equal(delivered.mock.callCount(), 1);
+      const [destination, payload] = delivered.mock.calls[0].arguments;
+      assert.equal(destination.endpoint, endpoint);
+      assert.deepEqual(JSON.parse(payload), {
+        title: "Wicket!",
+        body: "Home 5/1 · 3.1",
+        url: "/?match=live",
+        tag: "wicket-live-20",
+      });
+      assert.equal((await replica.live.snapshot()).status, "finished");
+    } finally {
+      await poller.app.close();
+      for (const route of [alerts, "/api/matches/demo/wicket-alerts"])
+        await replica.app.inject({
+          method: "POST",
+          url: route + "/stop",
+          headers,
+          payload: { endpoint },
+        });
+    }
     assert.equal(
       (
         await replica.app.inject({
@@ -611,9 +658,10 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     replica.live.configuredFixtureId = null;
     fixtureId = 43;
     count = 7;
+    finished = false;
     assert.equal((await replica.live.sync()).length, 7);
     const rotated = await replica.live.snapshot();
-    assert.equal(rotated.seq, 26);
+    assert.equal(rotated.seq, 27);
     assert.equal(rotated.roundId, 2);
   } finally {
     await replica.app.close();
