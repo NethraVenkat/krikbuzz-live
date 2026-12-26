@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { initialSeq, roundThrough, ballAt, read, save, TICK } from "./match.js";
 export const apiMode = import.meta.env.VITE_MATCH_SOURCE === "api";
 let activeMatch = "demo";
@@ -92,7 +92,11 @@ const epoch = apiMode ? 0 : initEpoch();
 export const demoHead = () =>
   initialSeq + Math.max(0, Math.floor((Date.now() - epoch) / TICK));
 const cached = () => read(prefix + "cache", []);
-export function useFeed() {
+export function useFeed(onDelivery) {
+  const delivery = useRef(onDelivery);
+  useEffect(() => {
+    delivery.current = onDelivery;
+  }, [onDelivery]);
   const [history, setHistory] = useState(() =>
     apiMode
       ? cached()
@@ -173,8 +177,10 @@ export function useFeed() {
           try {
             const m = JSON.parse(data);
             if (m.type === "ball") {
+              if (m.seq <= (rows.at(-1)?.seq ?? 0)) return;
               append(m);
               publish();
+              delivery.current?.(m);
             } else if (m.type === "commentary") {
               rows = rows.map((b) =>
                 b.seq === m.seq ? { ...b, commentary: m.commentary } : b,

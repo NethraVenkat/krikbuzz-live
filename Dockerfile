@@ -11,7 +11,7 @@ COPY backend/package*.json ./
 RUN npm ci --omit=dev
 COPY backend/src/ ./src/
 COPY backend/scripts/ ./scripts/
-COPY frontend/src/match.js /app/frontend/src/match.js
+COPY frontend/src/match.js frontend/src/wicket-alerts.js /app/frontend/src/
 COPY --from=web /app/frontend/package.json /app/frontend/package.json
 COPY --from=web /app/frontend/dist /app/frontend/dist
 ENV NODE_ENV=production

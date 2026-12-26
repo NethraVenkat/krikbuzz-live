@@ -10,6 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import { api, apiMode } from "./transport.js";
+import { readWicketAlerts, saveWicketAlerts } from "./wicket-alerts.js";
 import {
   deliveryMarks,
   explainDelivery,
@@ -554,7 +555,9 @@ export function WatchRoomPanel({
 }
 
 export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
-  const [spoilerFree, setSpoilerFree] = useState(true);
+  const [spoilerFree, setSpoilerFree] = useState(
+    () => readWicketAlerts(match, user?.id)?.spoilerFree ?? true,
+  );
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const alertsPath = "matches/" + encodeURIComponent(match) + "/wicket-alerts";
@@ -582,6 +585,7 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
           await api(alertsPath + "/stop", {
             body: { endpoint: sub.endpoint },
           });
+        saveWicketAlerts(match, user.id, null);
         setFeedback("Wicket alerts stopped for this match on this device.");
         return;
       }
@@ -595,9 +599,10 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
         });
       }
       const payload = sub.toJSON();
-      await api(alertsPath, {
+      const preference = await api(alertsPath, {
         body: { endpoint: payload.endpoint, keys: payload.keys, spoilerFree },
       });
+      saveWicketAlerts(match, user.id, { ...preference, spoilerFree });
       setFeedback("Wicket alerts enabled for this match on this device.");
     } catch (e) {
       setFeedback(e.message);

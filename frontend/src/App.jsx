@@ -60,6 +60,7 @@ import {
   WicketAlerts,
 } from "./FanFeatures.jsx";
 import { useWatchRoom } from "./useWatchRoom.js";
+import { notifyLiveWicket } from "./wicket-alerts.js";
 
 const nav = [
   ["Match centre", Activity],
@@ -419,14 +420,6 @@ function LiveFeedNotice({ enabled }) {
 }
 
 function MatchCentre({ matches }) {
-  const {
-      history: currentHistory,
-      status,
-      event,
-      sourceStatus,
-      reconnect,
-    } = useFeed(),
-    head = currentHistory.at(-1)?.seq ?? 0;
   const [ownView, setView] = useState(() => {
       const at = Number(new URLSearchParams(location.search).get("at"));
       return Number.isSafeInteger(at) && at > 0
@@ -450,6 +443,16 @@ function MatchCentre({ matches }) {
   const view = watch.code
     ? { seq: watch.room?.seq ?? 0, paused: true }
     : ownView;
+  const {
+    history: currentHistory,
+    status,
+    event,
+    sourceStatus,
+    reconnect,
+  } = useFeed((delivery) => {
+    notifyLiveWicket(delivery, user?.id, !!view).catch(() => {});
+  });
+  const head = currentHistory.at(-1)?.seq ?? 0;
   const history = useMemo(
     () =>
       [

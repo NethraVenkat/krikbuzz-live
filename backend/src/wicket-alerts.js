@@ -1,6 +1,9 @@
 import webPush from "web-push";
 import { createHash } from "node:crypto";
 import { fail } from "./store.js";
+import { wicketNotification } from "../../frontend/src/wicket-alerts.js";
+
+export { wicketNotification };
 
 const pushHosts = new Set([
   "fcm.googleapis.com",
@@ -32,19 +35,6 @@ export function validPushEndpoint(input) {
   } catch {
     return false;
   }
-}
-
-export function wicketNotification(ball, privateAlert) {
-  const query = new URLSearchParams({ match: ball.matchId });
-  if (privateAlert) query.set("at", String(Math.max(1, ball.seq - 1)));
-  return {
-    title: privateAlert ? "A big moment just happened" : "Wicket!",
-    body: privateAlert
-      ? "Open the scorecard to see it when you're ready."
-      : `${ball.teamName || ball.team} ${ball.scoreAfter.runs}/${ball.scoreAfter.wickets} · ${ball.label}`,
-    url: "/?" + query.toString(),
-    tag: "wicket-" + ball.matchId + "-" + ball.seq,
-  };
 }
 
 export async function registerWicketAlerts(
@@ -108,6 +98,7 @@ export async function registerWicketAlerts(
       const snapshot = await target?.snapshot();
       if (!snapshot || snapshot.status === "finished")
         throw fail(409, "Choose an active match for wicket alerts.");
+      const expiresAt = new Date(Date.now() + 12 * 3600000);
       await subs.updateOne(
         { _id: subscriptionId(req) },
         {
@@ -118,12 +109,17 @@ export async function registerWicketAlerts(
             match: req.params.id,
             round: snapshot.roundId,
             afterSeq: snapshot.seq,
-            expiresAt: new Date(Date.now() + 12 * 3600000),
+            expiresAt,
           },
         },
         { upsert: true },
       );
-      return { subscribed: true, round: snapshot.roundId };
+      return {
+        subscribed: true,
+        round: snapshot.roundId,
+        afterSeq: snapshot.seq,
+        expiresAt: expiresAt.getTime(),
+      };
     },
   );
   app.post(
@@ -164,6 +160,7 @@ export async function registerWicketAlerts(
               privateKey: keys.privateKey,
             },
             TTL: 120,
+            urgency: "high",
             timeout: 5000,
           },
         );
