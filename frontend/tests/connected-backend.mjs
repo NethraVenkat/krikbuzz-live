@@ -35,7 +35,7 @@ try {
     .getByRole("button", { name: "Account for Integration fan" })
     .waitFor();
   await page
-    .getByRole("button", { name: "Fan chat", exact: true })
+    .getByRole("link", { name: "Fan chat", exact: true })
     .first()
     .click();
   await page.getByLabel("Chat message").fill("you idiot");

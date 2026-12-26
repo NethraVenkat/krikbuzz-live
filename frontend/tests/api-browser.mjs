@@ -148,7 +148,7 @@ try {
     .getByRole("button", { name: "Sign in", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "Fan chat", exact: true })
+    .getByRole("link", { name: "Fan chat", exact: true })
     .first()
     .click();
   await page.getByLabel("Chat message").fill("Moderation fixture");
@@ -161,8 +161,21 @@ try {
     await page.getByLabel("Chat message").inputValue(),
     "Moderation fixture",
   );
+  await page.getByRole("link", { name: "Fixtures", exact: true }).first().click();
+  assert.equal(new URL(page.url()).searchParams.get("page"), "fixtures");
+  await page.getByRole("searchbox", { name: "Search fixtures" }).fill("Sydney");
+  await page.getByRole("heading", { name: "Sydney Sixers vs Brisbane Heat" }).waitFor();
+  await page.getByRole("button", { name: "Save fixture", exact: true }).click();
+  await page.getByRole("button", { name: "Saved", exact: true }).first().click();
+  await page.getByRole("heading", { name: "Sydney Sixers vs Brisbane Heat" }).waitFor();
+  await page.goBack();
+  await page.getByRole("heading", { name: "Fan chat", exact: true }).first().waitFor();
+  await page.getByRole("link", { name: "Replay", exact: true }).first().click();
+  const jump = page.getByLabel("Jump to over");
+  await jump.selectOption({ index: 0 });
+  assert.equal(await page.getByRole("slider", { name: "Replay position" }).inputValue(), "0");
   console.log(
-    "API adapter fixtures passed: socket replay, delayed Ask, bearer authorization, moderation feedback and preserved draft.",
+    "API adapter fixtures passed: socket replay, delayed Ask, bearer authorization, moderation feedback, fixture search and save, navigation history, and over jumps.",
   );
 } finally {
   await browser.close();

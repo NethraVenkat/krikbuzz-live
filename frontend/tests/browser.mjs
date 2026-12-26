@@ -48,7 +48,7 @@ try {
   await page.getByRole("button", { name: "Scorecard", exact: true }).click();
   await page.getByRole("cell", { name: /Arjun Rao/ }).waitFor();
   await page
-    .getByRole("button", { name: "Predictions", exact: true })
+    .getByRole("link", { name: "Predictions", exact: true })
     .first()
     .click();
   await page.locator(".choices button").first().click();
@@ -58,7 +58,7 @@ try {
   await page.getByRole("button", { name: "Submit prediction" }).click();
   await page.getByRole("button", { name: "Prediction submitted" }).waitFor();
   await page
-    .getByRole("button", { name: "Fan chat", exact: true })
+    .getByRole("link", { name: "Fan chat", exact: true })
     .first()
     .click();
   await page.getByLabel("Chat message").fill("Great over");

@@ -7,10 +7,12 @@ import {
   Link2,
   Play,
   Radio,
+  Star,
   Users,
 } from "lucide-react";
 import { api, apiMode } from "./transport.js";
 import { readWicketAlerts, saveWicketAlerts } from "./wicket-alerts.js";
+import { read, save } from "./match.js";
 import {
   deliveryMarks,
   explainDelivery,
@@ -26,7 +28,7 @@ function Action({ icon: Icon, children, ...props }) {
   );
 }
 
-export function ReplayTimeline({ rows, seq, onSeek, canSeek }) {
+export function ReplayTimeline({ rows, seq, onSeek, canSeek, showOverJump }) {
   if (!rows.length)
     return (
       <p className="muted">Deliveries will appear here when play starts.</p>
@@ -37,6 +39,14 @@ export function ReplayTimeline({ rows, seq, onSeek, canSeek }) {
   );
   const current = rows[selected];
   const marks = deliveryMarks(rows.slice(0, selected + 1)).reverse();
+  const overStarts = showOverJump
+    ? rows.filter(
+        (ball, i) =>
+          i === 0 ||
+          rows[i - 1].innings !== ball.innings ||
+          rows[i - 1].over !== ball.over,
+      )
+    : [];
   return (
     <div className="stack">
       <div className="replay-score">
@@ -59,6 +69,27 @@ export function ReplayTimeline({ rows, seq, onSeek, canSeek }) {
           onChange={(e) => onSeek(rows[Number(e.target.value)].seq)}
         />
       </label>
+      {showOverJump && (
+        <label>
+          Jump to over
+          <select
+            value={current.innings + ":" + current.over}
+            disabled={!canSeek}
+            onChange={(e) => {
+              const first = overStarts.find(
+                (ball) => ball.innings + ":" + ball.over === e.target.value,
+              );
+              if (first) onSeek(first.seq);
+            }}
+          >
+            {overStarts.map((ball) => (
+              <option key={ball.seq} value={ball.innings + ":" + ball.over}>
+                Innings {ball.innings} · Over {ball.over}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="fan-buttons">
         <button
           className="fan-action"
@@ -268,7 +299,36 @@ function ArchiveScorecard({ fixture }) {
   );
 }
 
-export function MatchCalendar({ liveMatch }) {
+function calendarFile(fixture) {
+  const date = new Date(fixture.startsAt);
+  if (!Number.isFinite(date.getTime())) return null;
+  const timestamp = (time) =>
+    time
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace(/\.\d{3}/, "");
+  const escape = (value) =>
+    value.replace(/[\\,;]/g, "\\$&").replace(/\r?\n/g, "\\n");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Krikbuzz Live//Cricket fixtures//EN",
+    "BEGIN:VEVENT",
+    "UID:fixture-" + fixture.id + "@krikbuzz-live",
+    "DTSTAMP:" + timestamp(new Date()),
+    "DTSTART:" + timestamp(date),
+    "SUMMARY:" + escape(fixture.home + " vs " + fixture.away),
+    "LOCATION:" + escape(fixture.venue || ""),
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  return (
+    "data:text/calendar;charset=utf-8," +
+    encodeURIComponent(lines.join("\r\n") + "\r\n")
+  );
+}
+
+export function MatchCalendar({ liveMatch, fullPage = false }) {
   const [calendar, setCalendar] = useState(null);
   const [filter, setFilter] = useState("Upcoming");
   const [opened, setOpened] = useState(null);
@@ -276,6 +336,8 @@ export function MatchCalendar({ liveMatch }) {
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [query, setQuery] = useState("");
+  const [saved, setSaved] = useState(() => read("krikbuzz.saved-fixtures", []));
   useEffect(() => {
     if (!apiMode) return;
     const request = new AbortController();
@@ -320,12 +382,21 @@ export function MatchCalendar({ liveMatch }) {
         </Action>
       </div>
     );
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const results = calendar.fixtures
-    .filter((item) =>
-      filter === "Results"
-        ? item.status === "Finished"
-        : Date.parse(item.startsAt) > Date.now() && item.status !== "Finished",
-    )
+    .filter((item) => {
+      const matchesTab =
+        filter === "Saved"
+          ? saved.includes(item.id)
+          : filter === "Results"
+            ? item.status === "Finished"
+            : Date.parse(item.startsAt) > Date.now() &&
+              item.status !== "Finished";
+      const searchText = [item.home, item.away, item.league, item.venue]
+        .join(" ")
+        .toLowerCase();
+      return matchesTab && terms.every((term) => searchText.includes(term));
+    })
     .sort(
       (a, b) =>
         (Date.parse(a.startsAt) - Date.parse(b.startsAt)) *
@@ -342,7 +413,10 @@ export function MatchCalendar({ liveMatch }) {
         <p className="muted">Showing the last available fixture list.</p>
       )}
       <div className="seg" aria-label="Calendar view">
-        {["Upcoming", "Results"].map((item) => (
+        {(fullPage
+          ? ["Upcoming", "Results", "Saved"]
+          : ["Upcoming", "Results"]
+        ).map((item) => (
           <button
             key={item}
             className={filter === item ? "chosen" : ""}
@@ -356,7 +430,22 @@ export function MatchCalendar({ liveMatch }) {
           </button>
         ))}
       </div>
-      <div className="fan-scroll calendar-results">
+      {fullPage && (
+        <label>
+          Search fixtures
+          <input
+            type="search"
+            value={query}
+            placeholder="Team, league or venue"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+      )}
+      <div
+        className={
+          fullPage ? "calendar-results" : "fan-scroll calendar-results"
+        }
+      >
         {results.map((fixture) => (
           <article className="fixture-row" key={fixture.id}>
             <p className="muted">
@@ -366,7 +455,36 @@ export function MatchCalendar({ liveMatch }) {
               {fixture.home} vs {fixture.away}
             </h3>
             {fixture.venue && <p className="muted">{fixture.venue}</p>}
-            {filter === "Results" && (
+            {fullPage && (
+              <div className="fan-buttons">
+                <button
+                  type="button"
+                  className="fan-action"
+                  aria-pressed={saved.includes(fixture.id)}
+                  onClick={() => {
+                    const next = saved.includes(fixture.id)
+                      ? saved.filter((id) => id !== fixture.id)
+                      : [...saved, fixture.id];
+                    setSaved(next);
+                    save("krikbuzz.saved-fixtures", next);
+                  }}
+                >
+                  <Star size={15} aria-hidden="true" />
+                  {saved.includes(fixture.id) ? "Saved" : "Save fixture"}
+                </button>
+                {fixture.status !== "Finished" && calendarFile(fixture) && (
+                  <a
+                    className="fan-action"
+                    download="krikbuzz-fixture.ics"
+                    href={calendarFile(fixture)}
+                  >
+                    <CalendarDays size={15} aria-hidden="true" /> Add to
+                    calendar
+                  </a>
+                )}
+              </div>
+            )}
+            {fixture.status === "Finished" && (
               <>
                 <button
                   className="fan-action"
@@ -397,9 +515,13 @@ export function MatchCalendar({ liveMatch }) {
         ))}
         {!results.length && (
           <p className="muted">
-            No{" "}
-            {filter === "Results" ? "recent results" : "upcoming T20 fixtures"}{" "}
-            in the provider’s current coverage.
+            {terms.length
+              ? "No fixtures match your search."
+              : filter === "Saved"
+                ? "No saved fixtures in the current schedule."
+                : filter === "Results"
+                  ? "No recent results in the provider’s current coverage."
+                  : "No upcoming T20 fixtures in the provider’s current coverage."}
           </p>
         )}
       </div>

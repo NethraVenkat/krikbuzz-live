@@ -63,10 +63,22 @@ import { useWatchRoom } from "./useWatchRoom.js";
 import { notifyLiveWicket } from "./wicket-alerts.js";
 
 const nav = [
-  ["Match centre", Activity],
-  ["Predictions", Target],
-  ["Fan chat", MessageCircle],
+  ["Match centre", Activity, "", "Match"],
+  ["Fixtures", CalendarDays, "fixtures"],
+  ["Replay", History, "replay"],
+  ["Predictions", Target, "predictions", "Picks"],
+  ["Fan chat", MessageCircle, "chat", "Chat"],
 ];
+const pageFromLocation = () => {
+  const route = new URLSearchParams(location.search).get("page") || "";
+  return nav.find(([, , slug]) => slug === route)?.[0] ?? nav[0][0];
+};
+function pageUrl(slug) {
+  const url = new URL(location.href);
+  if (slug) url.searchParams.set("page", slug);
+  else url.searchParams.delete("page");
+  return url.pathname + url.search + url.hash;
+}
 const tabs = ["Commentary", "Scorecard", "Key moments"];
 function Chip({ b }) {
   return (
@@ -426,7 +438,7 @@ function MatchCentre({ matches }) {
         ? { seq: at, paused: true }
         : read(prefix + "view", null);
     }),
-    [page, setPage] = useState("Match centre"),
+    [page, setPage] = useState(pageFromLocation),
     [tab, setTab] = useState(tabs[0]),
     [modal, setModal] = useState(""),
     [anchor, setAnchor] = useState(null),
@@ -451,7 +463,9 @@ function MatchCentre({ matches }) {
     sourceStatus,
     reconnect,
   } = useFeed((delivery) => {
-    notifyLiveWicket(delivery, user?.id, !!view, setWicketAlert).catch(() => {});
+    notifyLiveWicket(delivery, user?.id, !!view, setWicketAlert).catch(
+      () => {},
+    );
   });
   const head = currentHistory.at(-1)?.seq ?? 0;
   const history = useMemo(
@@ -567,10 +581,43 @@ function MatchCentre({ matches }) {
     : [];
   const lastInRound = timelineRows.at(-1)?.seq || head;
   const openPage = (name) => {
+    const slug = nav.find(([label]) => label === name)?.[2] || "";
+    const url = pageUrl(slug);
+    if (url !== location.pathname + location.search + location.hash)
+      window.history.pushState(null, "", url);
     setPage(name);
     setModal("");
     if (name === "Match centre") setTab("Commentary");
   };
+  useEffect(() => {
+    const restorePage = () => {
+      setPage(pageFromLocation());
+      setModal("");
+    };
+    window.addEventListener("popstate", restorePage);
+    return () => window.removeEventListener("popstate", restorePage);
+  }, []);
+  const fixturesPage = page === "Fixtures";
+  function navLinks(mobile) {
+    return nav.map(([name, Icon, slug, shortName]) => (
+      <a
+        key={name}
+        href={pageUrl(slug)}
+        className={page === name ? "active" : ""}
+        aria-current={page === name ? "page" : undefined}
+        aria-label={name}
+        onClick={(e) => {
+          if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+            return;
+          e.preventDefault();
+          openPage(name);
+        }}
+      >
+        <Icon size={mobile ? 18 : 16} aria-hidden="true" />
+        {mobile ? shortName || name : name}
+      </a>
+    ));
+  }
   const askRows =
     modal === "ask" && anchor ? viewedHistory(history, anchor) : [];
   const predictor = {
@@ -616,16 +663,7 @@ function MatchCentre({ matches }) {
             </span>
           </button>
           <nav className="topnav" aria-label="Main navigation">
-            {nav.map(([name, Icon]) => (
-              <button
-                key={name}
-                className={page === name ? "active" : ""}
-                onClick={() => openPage(name)}
-              >
-                <Icon size={16} />
-                {name}
-              </button>
-            ))}
+            {navLinks(false)}
           </nav>
           <div className="headtools">
             <button
@@ -664,13 +702,15 @@ function MatchCentre({ matches }) {
         <div className="pagetitle">
           <div>
             <h1>{page}</h1>
-            <p>
-              <MapPin size={14} />{" "}
-              {b?.matchName || "Mumbai Mavericks vs Bengaluru Blaze"}{" "}
-              <span>·</span>
-              {b?.source === "sportmonks" ? "Provider feed" : "Simulation"}
-            </p>
-            {matches.length > 1 && (
+            {!fixturesPage && (
+              <p>
+                <MapPin size={14} />{" "}
+                {b?.matchName || "Mumbai Mavericks vs Bengaluru Blaze"}{" "}
+                <span>·</span>
+                {b?.source === "sportmonks" ? "Provider feed" : "Simulation"}
+              </p>
+            )}
+            {!fixturesPage && matches.length > 1 && (
               <select
                 aria-label="Select match"
                 value={
@@ -695,35 +735,43 @@ function MatchCentre({ matches }) {
               </select>
             )}
           </div>
-          <span
-            className={"status " + (status !== "Connected" ? "warning" : "")}
-          >
-            <i />
-            {status === "Connected"
-              ? view
-                ? "Broadcast synced"
-                : "Live connection"
-              : status}
-          </span>
+          {!fixturesPage && (
+            <span
+              className={"status " + (status !== "Connected" ? "warning" : "")}
+            >
+              <i />
+              {status === "Connected"
+                ? view
+                  ? "Broadcast synced"
+                  : "Live connection"
+                : status}
+            </span>
+          )}
         </div>
-        {status !== "Connected" && (
+        {!fixturesPage && status !== "Connected" && (
           <div className="notice" role="status">
             <WifiOff size={16} />
             {status === "Offline" ? "Offline · showing saved score" : status}
             {apiMode && <button onClick={reconnect}>Retry</button>}
           </div>
         )}
-        {b?.source === "sportmonks" && providerStatus === "stale" && (
-          <div className="notice" role="status">
-            Provider feed delayed · showing the last verified score.
-          </div>
-        )}
+        {!fixturesPage &&
+          b?.source === "sportmonks" &&
+          providerStatus === "stale" && (
+            <div className="notice" role="status">
+              Provider feed delayed · showing the last verified score.
+            </div>
+          )}
         <LiveFeedNotice
           enabled={
-            apiMode && !view && status === "Connected" && b?.matchId === "demo"
+            !fixturesPage &&
+            apiMode &&
+            !view &&
+            status === "Connected" &&
+            b?.matchId === "demo"
           }
         />
-        {watch.code && (
+        {!fixturesPage && watch.code && (
           <div className="notice watching-room" role="status">
             <Users size={16} />
             {watch.room?.host
@@ -734,7 +782,11 @@ function MatchCentre({ matches }) {
             <button onClick={() => setModal("room")}>Open room</button>
           </div>
         )}
-        {b ? (
+        {fixturesPage ? (
+          <section className="card fixture-page" aria-label="Match calendar">
+            <MatchCalendar liveMatch={liveMetadata} fullPage />
+          </section>
+        ) : b ? (
           <>
             <Hero
               b={b}
@@ -853,6 +905,23 @@ function MatchCentre({ matches }) {
                       </div>
                     )}
                   </>
+                ) : page === "Replay" ? (
+                  <section
+                    className="card replay-page"
+                    aria-label="Replay controls"
+                  >
+                    <div className="cardtitle">
+                      <History size={20} aria-hidden="true" />
+                      <h2>Replay timeline</h2>
+                    </div>
+                    <ReplayTimeline
+                      rows={timelineRows}
+                      seq={seq}
+                      canSeek={!watch.code || !!watch.room?.host}
+                      onSeek={seek}
+                      showOverJump
+                    />
+                  </section>
                 ) : view ? (
                   gate
                 ) : page === "Predictions" ? (
@@ -884,6 +953,7 @@ function MatchCentre({ matches }) {
                   }
                 />
                 {page !== "Predictions" &&
+                  page !== "Replay" &&
                   (view ? (
                     <section className="card compact">
                       <LockLabel />
@@ -947,20 +1017,7 @@ function MatchCentre({ matches }) {
         </footer>
       </main>
       <nav className="mobilenav" aria-label="Mobile navigation">
-        {nav.map(([name, Icon]) => (
-          <button
-            key={name}
-            className={page === name ? "active" : ""}
-            onClick={() => openPage(name)}
-          >
-            <Icon size={18} />
-            {name}
-          </button>
-        ))}
-        <button onClick={() => ask()} disabled={!b}>
-          <Sparkles size={18} />
-          Ask
-        </button>
+        {navLinks(true)}
       </nav>
       {wicketAlert && user && (
         <aside className="wicket-notice">
