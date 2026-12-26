@@ -159,3 +159,41 @@ test("Gemini falls back to another configured model only during rate limiting", 
   assert.equal(await ai.moderate("A routine cricket discussion"), true);
   assert.deepEqual(called, ["primary-model", "backup-model", "backup-model"]);
 });
+
+test("Dedicated Gemini moderation keeps working when commentary is rate limited", async (t) => {
+  const ai = aiService({
+    geminiKey: "fixture",
+    model: "commentary-model",
+    geminiModerationModel: "moderation-model",
+  });
+  const called = [];
+  let classification = "allow";
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const model = /\/models\/([^:]+):/.exec(url)[1];
+    called.push(model);
+    if (model === "commentary-model")
+      return new Response(null, { status: 429 });
+    if (!classification) return new Response(null, { status: 503 });
+    return Response.json({
+      candidates: [
+        { content: { parts: [{ text: JSON.stringify(classification) }] } },
+      ],
+    });
+  });
+
+  await assert.rejects(ai.commentary(rows.at(-1)), { statusCode: 503 });
+  assert.equal(ai.canBackgroundRequest(), false);
+  const message = "A message requiring review";
+  assert.equal(await ai.moderate(message), true);
+  classification = "block";
+  assert.equal(await ai.moderate(message), false);
+  classification = null;
+  await assert.rejects(ai.moderate(message), { statusCode: 503 });
+  await assert.rejects(ai.moderate(message), { statusCode: 503 });
+  assert.deepEqual(called, [
+    "commentary-model",
+    "moderation-model",
+    "moderation-model",
+    "moderation-model",
+  ]);
+});

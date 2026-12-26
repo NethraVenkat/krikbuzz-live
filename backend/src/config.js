@@ -17,6 +17,7 @@ export function config(env = process.env) {
     geminiFallbackModel:
       env.GEMINI_FALLBACK_MODEL ??
       (model === "gemini-3.5-flash-lite" ? "gemini-3-flash-preview" : undefined),
+    geminiModerationModel: env.GEMINI_MODERATION_MODEL ?? "gemini-helium",
     redisUrl: env.REDIS_URL,
     sportmonksToken: env.SPORTMONKS_API_TOKEN,
     sportmonksFixture: env.SPORTMONKS_FIXTURE_ID,

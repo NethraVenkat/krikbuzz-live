@@ -56,6 +56,7 @@ Connect this repository to Render as a Docker web service, or use its Blueprint.
 | `GEMINI_API_KEY` | Server-side Gemini key |
 | `GEMINI_MODEL` | A model enabled for the Gemini project |
 | `GEMINI_FALLBACK_MODEL` | Optional backup Gemini model when the primary is rate-limited. An empty value disables fallback. |
+| `GEMINI_MODERATION_MODEL` | Dedicated chat moderation model. Defaults to Gemini Helium. An empty value uses the shared models. |
 
 Enable Firebase Email/Password sign-in and allow the hosting region’s outbound addresses in Atlas. Set the health-check path to `/api/health`. Render’s free service may pause when idle.
 
