@@ -406,7 +406,9 @@ export async function buildApp(settings, options = {}) {
       const sync = () => {
         if (polling) return;
         polling = live
-          .sync()
+          .sync((correction) =>
+            liveHub.notify({ type: "ball-correction", ...correction }),
+          )
           .then(async (balls) => {
             for (const ball of balls) {
               liveHub.notify(ball);

@@ -17,7 +17,7 @@ The server polls Sportmonks every 3.5 seconds during normal operation. If the fi
 
 `GET /api/feed-status` displays the provider readiness without exposing credentials. Check it after deploying to see whether the service is waiting for coverage or whether Sportmonks rejected the token or plan.
 
-This adapter supports ordinary two-innings T20 fixtures. It pauses on inconsistent totals, historical corrections, revised targets, or super overs. The last verified score remains visible while the feed is delayed. Historical corrections require operator reconciliation before resuming. No live data is shown until a valid token and covered fixture are available.
+This adapter supports ordinary two-innings T20 fixtures. It applies batting attribution corrections in place when the provider delivery ID and team totals are unchanged. Revised targets, super overs, and corrections that change verified team totals require reconciliation. The last verified score remains visible while the feed is delayed.
 
 ## Run locally
 

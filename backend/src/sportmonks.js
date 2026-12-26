@@ -151,7 +151,6 @@ const fingerprint = (b) =>
         b.striker,
         b.bowler,
         b.legal,
-        b.batRuns,
         b.totalRuns,
         b.wicket,
         b.outName,
@@ -237,7 +236,7 @@ export class SportmonksStore extends MatchStore {
       ? { roundId: b.roundId, innings: b.innings, over: b.over + 1 }
       : null;
   }
-  async sync() {
+  async sync(onCorrection) {
     if (Date.now() < (this.retryAfter || 0)) return [];
     const now = new Date();
     const lease = await this.db.collection("matches").findOneAndUpdate(
@@ -250,7 +249,7 @@ export class SportmonksStore extends MatchStore {
     );
     if (!lease) return [];
     try {
-      return await this.fetchAndSync();
+      return await this.fetchAndSync(onCorrection);
     } catch (e) {
       await this.db
         .collection("matches")
@@ -316,7 +315,7 @@ export class SportmonksStore extends MatchStore {
       return fixture;
     }
   }
-  async fetchAndSync() {
+  async fetchAndSync(onCorrection) {
     let head = await this.head();
     this.fixtureId = head.fixtureId;
     if (
@@ -403,12 +402,22 @@ export class SportmonksStore extends MatchStore {
     if (rows.length < storedCount)
       throw Error("Provider history is incomplete.");
     const stored = await this.range(offset, head.seq).toArray();
-    for (let i = 0; i < stored.length; i++)
+    const corrections = [];
+    for (let i = 0; i < stored.length; i++) {
       if (fingerprint(stored[i]) !== fingerprint(rows[i]))
         throw Error(
           "Provider corrected an earlier ball; reconciliation required.",
         );
-    if (rows.length === storedCount) {
+      if (stored[i].batRuns !== rows[i].batRuns) {
+        // Team totals and delivery identity are unchanged by a batting attribution correction.
+        const { seq, batRuns, token, commentary, commentarySource } = rows[i];
+        corrections.push({
+          seq,
+          changes: { batRuns, token, commentary, commentarySource },
+        });
+      }
+    }
+    if (rows.length === storedCount && !corrections.length) {
       if (status === "finished" && head.sourceStatus !== "finished") {
         await this.transaction(async (session) => {
           if (this.generateCommentary && rows.length)
@@ -462,8 +471,19 @@ export class SportmonksStore extends MatchStore {
       );
       if (!won.modifiedCount)
         throw Error("Another poller advanced the fixture.");
-      await this.db.collection("balls").insertMany(added, { session });
-      if (this.generateCommentary)
+      const collection = this.db.collection("balls");
+      if (corrections.length)
+        await collection.bulkWrite(
+          corrections.map(({ seq, changes }) => ({
+            updateOne: {
+              filter: { matchId: this.matchId, seq },
+              update: { $set: changes },
+            },
+          })),
+          { session },
+        );
+      if (added.length) await collection.insertMany(added, { session });
+      if (this.generateCommentary && added.length)
         await this.db.collection("jobs").insertMany(
           added.map((b) => this.job(b)),
           { session },
@@ -536,6 +556,7 @@ export class SportmonksStore extends MatchStore {
             { session },
           );
     });
+    for (const correction of corrections) onCorrection?.(correction);
     return added;
   }
 }

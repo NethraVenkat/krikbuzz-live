@@ -148,11 +148,18 @@ export function useFeed() {
     const connect = async () => {
       try {
         setStatus(navigator.onLine ? "Connecting" : "Offline");
-        const since = rows.at(-1)?.seq ?? 0;
+        const since =
+          activeMatch === "live" && rows.length
+            ? rows[0].seq - 1
+            : (rows.at(-1)?.seq ?? 0);
         const data = await api("matches/demo/balls?since=" + since, {
           signal: ac.signal,
         });
         if (stopped) return;
+        if (activeMatch === "live" && rows.length) {
+          const recorded = new Map(data.balls.map((b) => [b.seq, b]));
+          rows = rows.map((b) => recorded.get(b.seq) ?? b);
+        }
         for (const b of data.balls) append(b);
         publish();
         const url = new URL("/ws", location.href);
@@ -171,6 +178,11 @@ export function useFeed() {
             } else if (m.type === "commentary") {
               rows = rows.map((b) =>
                 b.seq === m.seq ? { ...b, commentary: m.commentary } : b,
+              );
+              publish();
+            } else if (m.type === "ball-correction") {
+              rows = rows.map((b) =>
+                b.seq === m.seq ? { ...b, ...m.changes } : b,
               );
               publish();
             } else if (m.type === "source-status") setSourceStatus(m.status);

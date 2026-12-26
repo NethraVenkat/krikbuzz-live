@@ -487,7 +487,8 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     fixtureId = 42,
     upstreamStatus = 200,
     fallbackAvailable = true,
-    finished = false;
+    finished = false,
+    correctedAttribution = false;
   const providerFetch = t.mock.method(globalThis, "fetch", async (url) => {
     const livescores = url.pathname.endsWith("/livescores");
     if (livescores && !url.searchParams.has("include"))
@@ -519,7 +520,8 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
           batsman: { fullname: "Home Batter" },
           bowler: { fullname: "Away Bowler" },
           score: {
-            runs: i === 0 ? 1 : i === 2 ? 4 : 0,
+            runs: i === 0 ? 1 : i === 2 && !correctedAttribution ? 4 : 0,
+            bye: i === 2 && correctedAttribution ? 4 : 0,
             ball: i !== 0,
             is_wicket: finished && i === count - 1,
           },
@@ -568,8 +570,14 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     assert.equal(pick.statusCode, 201, pick.body);
     count = 13;
     upstreamStatus = 400;
-    const recovered = await replica.live.sync();
+    correctedAttribution = true;
+    const corrections = [];
+    const recovered = await replica.live.sync((correction) => corrections.push(correction));
     assert.deepEqual(recovered.map((ball) => ball.seq), [8, 9, 10, 11, 12, 13]);
+    assert.equal(corrections.length, 1);
+    assert.equal(corrections[0].seq, 3);
+    assert.equal((await replica.live.ball(3)).batRuns, 0);
+    assert.equal((await replica.live.ball(3)).scoreAfter.runs, 5);
     assert.equal((await readiness()).state, "live");
     assert.equal((await replica.live.sync()).length, 0);
     const mine = (
