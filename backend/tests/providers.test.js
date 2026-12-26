@@ -83,6 +83,8 @@ test("Gemini requests constrain outputs to permitted facts and fail closed", asy
 
 test("Gemini rate limits pause provider calls while the score still answers", async (t) => {
   const ai = aiService({ geminiKey: "fixture", model: "test-model" });
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
   const fetchMock = t.mock.method(
     globalThis,
     "fetch",
@@ -97,6 +99,11 @@ test("Gemini rate limits pause provider calls while the score still answers", as
     /runs this innings/,
   );
   assert.equal(fetchMock.mock.callCount(), 1);
+  now += 90001;
+  assert.equal(ai.canRequest(), true);
+  assert.equal(ai.canBackgroundRequest(), false);
+  now += 15000;
+  assert.equal(ai.canBackgroundRequest(), true);
 });
 
 test("Gemini uses a single request to generate bounded commentary for a delivery batch", async (t) => {
