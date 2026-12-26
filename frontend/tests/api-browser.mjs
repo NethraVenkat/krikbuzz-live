@@ -23,7 +23,33 @@ try {
       path = url.pathname;
     let status = 200,
       body = {};
-    if (path.endsWith("/balls")) {
+    if (path === "/api/matches") {
+      body = [
+        {
+          id: "demo",
+          name: "Mumbai Mavericks vs Bengaluru Blaze",
+          status: "live",
+          seq: head,
+        },
+      ];
+    } else if (path === "/api/feed-status") {
+      body = { configured: true, state: "waiting_for_covered_t20" };
+    } else if (path === "/api/match-calendar") {
+      body = {
+        status: "available",
+        fixtures: [
+          {
+            id: "42",
+            home: "Sydney Sixers",
+            away: "Brisbane Heat",
+            league: "Big Bash League",
+            startsAt: new Date(Date.now() + 3600000).toISOString(),
+            status: "NS",
+            innings: [],
+          },
+        ],
+      };
+    } else if (path.endsWith("/balls")) {
       const since = Number(url.searchParams.get("since"));
       replays.push(since);
       body = { balls: roundThrough(head).filter((x) => x.seq > since) };
@@ -37,7 +63,10 @@ try {
         user: { id: "demo-fan", name: "Example fan" },
       };
     else if (path.endsWith("/auth/refresh")) status = 401;
-    else if (path.endsWith("/leaderboard")) body = { leaderboard: [] };
+    else if (path.endsWith("/auth/reset-password")) {
+      assert.equal(req.postDataJSON().email, "fan@example.com");
+      body = { ok: true };
+    } else if (path.endsWith("/leaderboard")) body = { leaderboard: [] };
     else if (path.endsWith("/mine")) body = { predictions: [] };
     else if (path.endsWith("/chat") && req.method() === "GET")
       body = { messages: [] };
@@ -53,6 +82,28 @@ try {
   });
   await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
   await page.getByText("Live connection", { exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Match calendar", exact: true })
+    .click();
+  await page
+    .getByRole("heading", { name: "Sydney Sixers vs Brisbane Heat" })
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("button", { name: "Replay timeline", exact: true })
+    .click();
+  await page.getByRole("slider", { name: "Replay position" }).waitFor();
+  assert.match(
+    await page.getByRole("slider").getAttribute("aria-valuetext"),
+    /14.2/,
+  );
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("button", { name: "Explain delivery 14.2", exact: true })
+    .first()
+    .click();
+  await page.getByRole("heading", { name: "Explain this ball" }).waitFor();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Sync my broadcast" }).click();
   await page
     .getByLabel("Delivery on your screen")
@@ -79,7 +130,17 @@ try {
     document.querySelector(".score")?.textContent.includes("14.5"),
   );
   assert.ok(replays.includes(initialSeq + 1));
+  await page
+    .getByRole("button", { name: "60-second catch-up", exact: true })
+    .click();
+  await page.getByText("Missed deliveries", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await page.getByLabel("Email").fill("fan@example.com");
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await page.getByText(/Firebase will send a password reset link/).waitFor();
+  await page.getByRole("button", { name: "Use an existing account" }).click();
   await page.getByLabel("Email").fill("fan@example.com");
   await page.getByLabel("Password").fill("fixture-password");
   await page

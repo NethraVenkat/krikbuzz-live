@@ -10,6 +10,11 @@ import {
   award,
   batters,
 } from "../src/match.js";
+import {
+  deliveryMarks,
+  explainDelivery,
+  recapInnings,
+} from "../src/delivery-insights.js";
 test("a viewer at 14.2 gets an answer from before the wicket at 14.3", () => {
   const before = roundThrough(initialSeq),
     after = roundThrough(initialSeq + 1);
@@ -18,6 +23,16 @@ test("a viewer at 14.2 gets an answer from before the wicket at 14.3", () => {
   assert.equal(after.at(-1).wicket, true);
   assert.match(askAt("Who is at the crease?", before), /Arjun Rao/);
   assert.doesNotMatch(askAt("Who is at the crease?", after), /Arjun Rao/);
+});
+test("recap reports the missed score change and the explanation explains a wide", () => {
+  const rows = roundThrough(initialSeq + 1);
+  const actual = rows.slice(-1);
+  const recap = recapInnings(actual, rows.at(-2));
+  assert.deepEqual(recap[0].before, rows.at(-2).scoreAfter);
+  assert.deepEqual(recap[0].after, rows.at(-1).scoreAfter);
+  assert.deepEqual(deliveryMarks(actual)[0].tags, ["Wicket"]);
+  const wide = rows.find((ball) => ball.token === "Wd");
+  assert.match(explainDelivery(wide).join(" "), /wide adds 1.*does not count/i);
 });
 test("team and batter totals reconcile for every delivery", () => {
   const balls = roundThrough(cycleLength);

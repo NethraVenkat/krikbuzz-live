@@ -165,6 +165,101 @@ test("Ask is bounded to the selected delivery and refuses absent facts", async (
     400,
   );
 });
+
+test("watch rooms restrict the host cursor and withhold chat after rewinding", async () => {
+  const created = await req(
+    "POST",
+    "watch-rooms",
+    { match: "demo", seq: initialSeq },
+    admin,
+  );
+  assert.equal(created.statusCode, 201, created.body);
+  const { room } = created.json();
+  const path = "watch-rooms/" + room.code;
+  assert.equal((await req("GET", path)).statusCode, 401);
+  assert.equal(
+    (await req("POST", path + "/position", { seq: initialSeq + 1 }, access))
+      .statusCode,
+    403,
+  );
+  assert.equal(
+    (await req("POST", path + "/position", { seq: initialSeq + 1 }, admin))
+      .statusCode,
+    200,
+  );
+  assert.equal(
+    (
+      await req(
+        "POST",
+        path + "/messages",
+        { seq: initialSeq + 1, text: "An event at this ball" },
+        admin,
+      )
+    ).statusCode,
+    201,
+  );
+  const visible = (await req("GET", path, undefined, access)).json();
+  assert.equal(visible.room.host, false);
+  assert.equal(visible.messages.length, 1);
+  assert.equal(
+    (await req("POST", path + "/position", { seq: initialSeq }, admin))
+      .statusCode,
+    200,
+  );
+  const rewound = (await req("GET", path, undefined, access)).json();
+  assert.equal(rewound.room.seq, initialSeq);
+  assert.deepEqual(rewound.messages, []);
+  const replay = (await req("GET", base + "replay?at=" + initialSeq)).json();
+  assert.equal(replay.balls.at(-1).seq, initialSeq);
+});
+
+test("wicket notification keys survive app restart and subscriptions require sign-in", async () => {
+  const first = (await req("GET", "wicket-alerts/key")).json();
+  assert.match(first.publicKey, /^[a-zA-Z0-9_-]{87}$/);
+  assert.deepEqual(Object.keys(first), ["publicKey"]);
+  const subscription = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/test",
+    keys: { p256dh: "a".repeat(87), auth: "b".repeat(22) },
+    spoilerFree: true,
+  };
+  assert.equal(
+    (await req("POST", base + "wicket-alerts", subscription)).statusCode,
+    401,
+  );
+  assert.equal(
+    (
+      await req(
+        "POST",
+        base + "wicket-alerts",
+        { ...subscription, endpoint: "https://example.com/push" },
+        admin,
+      )
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (await req("POST", base + "wicket-alerts", subscription, admin)).statusCode,
+    200,
+  );
+  await app.close();
+  await open();
+  assert.deepEqual((await req("GET", "wicket-alerts/key")).json(), first);
+  assert.equal(
+    (
+      await req(
+        "POST",
+        base + "wicket-alerts/stop",
+        { endpoint: subscription.endpoint },
+        admin,
+      )
+    ).statusCode,
+    200,
+  );
+  assert.equal(
+    await store.db.collection("wicketSubscriptions").countDocuments(),
+    0,
+  );
+});
 test("prediction concurrency, deadline, settlement and ranking", async () => {
   const pick = { innings: 2, over: 16, bucket: "6-10" };
   const both = await Promise.all([
@@ -259,7 +354,16 @@ test("provider-backed signup uses Firebase identity and Atlas-owned roles", asyn
   });
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    calls.push({ url, body: JSON.parse(options.body) });
+    const body = JSON.parse(options.body);
+    calls.push({ url, body });
+    if (url.includes("accounts:sendOobCode")) {
+      if (body.email === "missing@example.test")
+        return Response.json(
+          { error: { message: "EMAIL_NOT_FOUND" } },
+          { status: 400 },
+        );
+      return Response.json({ email: body.email });
+    }
     return Response.json({
       localId: "firebase-test-user",
       idToken: "issued-id",
@@ -277,6 +381,13 @@ test("provider-backed signup uses Firebase identity and Atlas-owned roles", asyn
     assert.equal(result.token, "issued-id");
     assert.match(calls[0].url, /accounts:signUp/);
     assert.equal(calls[0].body.returnSecureToken, true);
+    assert.equal(await auth.resetPassword("Firebase@Example.test"), undefined);
+    assert.equal(await auth.resetPassword("missing@example.test"), undefined);
+    assert.deepEqual(calls[1].body, {
+      requestType: "PASSWORD_RESET",
+      email: "firebase@example.test",
+    });
+    assert.match(calls[1].url, /accounts:sendOobCode/);
     const p = await store.db
       .collection("profiles")
       .findOne({ _id: result.user.id });

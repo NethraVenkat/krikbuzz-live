@@ -34,10 +34,13 @@ export function firebaseCredential(settings) {
       !account.client_email ||
       !account.private_key ||
       account.project_id !== settings.projectId
-    ) throw Error();
+    )
+      throw Error();
     return cert(account);
   } catch {
-    throw Error("FIREBASE_ADMIN_JSON must be a valid service account for FIREBASE_PROJECT_ID.");
+    throw Error(
+      "FIREBASE_ADMIN_JSON must be a valid service account for FIREBASE_PROJECT_ID.",
+    );
   }
 }
 
@@ -45,13 +48,19 @@ export function createAuth(db, settings) {
   const profiles = db.collection("profiles"),
     sessions = db.collection("sessions");
   const local = settings.localAuth;
-  const privileged = !!settings.firebaseAdminJson ||
-    !!(process.env.GOOGLE_APPLICATION_CREDENTIALS &&
-      existsSync(process.env.GOOGLE_APPLICATION_CREDENTIALS));
+  const privileged =
+    !!settings.firebaseAdminJson ||
+    !!(
+      process.env.GOOGLE_APPLICATION_CREDENTIALS &&
+      existsSync(process.env.GOOGLE_APPLICATION_CREDENTIALS)
+    );
   const app = local
     ? null
     : initializeApp(
-        { credential: firebaseCredential(settings), projectId: settings.projectId },
+        {
+          credential: firebaseCredential(settings),
+          projectId: settings.projectId,
+        },
         "krikbuzz-" + randomUUID(),
       );
   const admin = app && getAuth(app);
@@ -61,13 +70,18 @@ export function createAuth(db, settings) {
     try {
       decoded = await admin.verifyIdToken(token, privileged);
     } catch (e) {
-      if (e.code === "auth/id-token-expired" ||
-          e.code === "auth/id-token-revoked" ||
-          e.code === "auth/argument-error" ||
-          e.code === "auth/user-not-found" ||
-          e.code === "auth/user-disabled")
+      if (
+        e.code === "auth/id-token-expired" ||
+        e.code === "auth/id-token-revoked" ||
+        e.code === "auth/argument-error" ||
+        e.code === "auth/user-not-found" ||
+        e.code === "auth/user-disabled"
+      )
         throw fail(401, "Invalid or expired session.");
-      throw fail(503, "Authentication verification is temporarily unavailable.");
+      throw fail(
+        503,
+        "Authentication verification is temporarily unavailable.",
+      );
     }
     if (!privileged) {
       let response;
@@ -83,14 +97,24 @@ export function createAuth(db, settings) {
           },
         );
       } catch {
-        throw fail(503, "Authentication verification is temporarily unavailable.");
+        throw fail(
+          503,
+          "Authentication verification is temporarily unavailable.",
+        );
       }
       if (response.status >= 500)
-        throw fail(503, "Authentication verification is temporarily unavailable.");
+        throw fail(
+          503,
+          "Authentication verification is temporarily unavailable.",
+        );
       if (!response.ok) throw fail(401, "Invalid or expired session.");
       const account = (await response.json()).users?.[0];
-      if (!account || account.localId !== decoded.uid || account.disabled ||
-          (account.validSince && decoded.auth_time < Number(account.validSince)))
+      if (
+        !account ||
+        account.localId !== decoded.uid ||
+        account.disabled ||
+        (account.validSince && decoded.auth_time < Number(account.validSince))
+      )
         throw fail(401, "Invalid or expired session.");
     }
     const revoked = await revocations.findOne({ _id: decoded.uid });
@@ -117,12 +141,14 @@ export function createAuth(db, settings) {
     } catch {
       throw fail(503, "Authentication provider unavailable.");
     }
-    const r = await res.json();
+    const r = await res.json().catch(() => null);
+    if (!r) throw fail(503, "Authentication provider unavailable.");
     if (!res.ok) {
       const code = r.error?.message || "";
       if (code === "EMAIL_EXISTS")
         throw fail(409, "Email is already registered.");
-      if (code.includes("TOO_MANY")) throw fail(429, "Try again later.");
+      if (res.status === 429 || code.includes("TOO_MANY"))
+        throw fail(429, "Try again later.");
       if (code.includes("WEAK_PASSWORD") || code.includes("INVALID_EMAIL"))
         throw fail(400, "Invalid email or password format.");
       if (
@@ -135,6 +161,12 @@ export function createAuth(db, settings) {
     }
     return r;
   }
+  const exchangeRefresh = (value) =>
+    provider(
+      "https://securetoken.googleapis.com/v1/token",
+      { grant_type: "refresh_token", refresh_token: value },
+      true,
+    );
   async function profile(uid, email, name) {
     await profiles.updateOne(
       { _id: uid },
@@ -226,6 +258,21 @@ export function createAuth(db, settings) {
       if (!p) throw fail(401, "Invalid or expired session.");
       return safeUser(p);
     },
+    async resetPassword(email) {
+      if (local) throw fail(503, "Password reset emails require Firebase.");
+      try {
+        await provider(
+          "https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode",
+          {
+            requestType: "PASSWORD_RESET",
+            email: email.trim().toLowerCase(),
+          },
+        );
+      } catch (e) {
+        // Keep the public response identical for existing and unregistered addresses.
+        if (e.statusCode !== 401) throw e;
+      }
+    },
     async refresh(value) {
       if (!value) throw fail(401, "No active session.");
       if (local) {
@@ -236,11 +283,7 @@ export function createAuth(db, settings) {
         if (!old) throw fail(401, "Session expired.");
         return localSession(old.uid);
       }
-      const result = await provider(
-        "https://securetoken.googleapis.com/v1/token",
-        { grant_type: "refresh_token", refresh_token: value },
-        true,
-      );
+      const result = await exchangeRefresh(value);
       return {
         token: result.id_token,
         refresh: result.refresh_token,
@@ -248,9 +291,28 @@ export function createAuth(db, settings) {
       };
     },
     async logout(value, token) {
-      if (local && value) await sessions.deleteOne({ _id: digest(value) });
-      else if (!local && token) {
-        const decoded = await verifyFirebase(token);
+      if (local) {
+        if (value) await sessions.deleteOne({ _id: digest(value) });
+        else if (token) await sessions.deleteOne({ access: digest(token) });
+        return;
+      }
+      let decoded;
+      if (token) {
+        try {
+          decoded = await verifyFirebase(token);
+        } catch (e) {
+          if (e.statusCode !== 401) throw e;
+        }
+      }
+      if (!decoded && value) {
+        try {
+          const refreshed = await exchangeRefresh(value);
+          decoded = await verifyFirebase(refreshed.id_token);
+        } catch (e) {
+          if (e.statusCode !== 401) throw e;
+        }
+      }
+      if (decoded) {
         await revocations.updateOne(
           { _id: decoded.uid },
           { $max: { through: Math.floor(Date.now() / 1000) } },

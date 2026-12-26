@@ -62,19 +62,34 @@ export function Dialog({ title, children, close }) {
   );
 }
 export function Auth({ done }) {
-  const [signup, setSignup] = useState(false),
+  const [mode, setMode] = useState("login"),
     [error, err] = useState(""),
+    [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
+  const signup = mode === "signup",
+    reset = mode === "reset-password";
+  const changeMode = (next) => {
+    setMode(next);
+    err("");
+    setMessage("");
+  };
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
     err("");
+    setMessage("");
     const data = Object.fromEntries(new FormData(e.currentTarget));
     try {
       if (apiMode) {
-        const res = await api("auth/" + (signup ? "signup" : "login"), {
+        const res = await api("auth/" + mode, {
           body: data,
         });
+        if (reset) {
+          setMessage(
+            "If this email has an account, Firebase will send a password reset link.",
+          );
+          return;
+        }
         setToken(res.token);
         done(res.user);
       } else {
@@ -92,7 +107,9 @@ export function Auth({ done }) {
     <form onSubmit={submit} className="stack">
       <p className="muted">
         {apiMode
-          ? "Sign in to join the conversation and make a prediction."
+          ? reset
+            ? "Enter the email address you used for your fan account."
+            : "Sign in to join the conversation and make a prediction."
           : "Choose a display name for this local demo. Your picks and messages are saved in this browser."}
       </p>
       {(!apiMode || signup) && (
@@ -107,36 +124,56 @@ export function Auth({ done }) {
             Email
             <input name="email" type="email" required autoComplete="email" />
           </label>
-          <label>
-            Password
-            <input
-              type="password"
-              name="password"
-              required
-              autoComplete={signup ? "new-password" : "current-password"}
-            />
-          </label>
+          {!reset && (
+            <label>
+              Password
+              <input
+                type="password"
+                name="password"
+                required
+                minLength={signup ? 6 : undefined}
+                maxLength={256}
+                autoComplete={signup ? "new-password" : "current-password"}
+              />
+            </label>
+          )}
         </>
       )}
       {error && <p role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
       <button className="primary" disabled={busy}>
         {busy
           ? "Please wait…"
           : apiMode
-            ? signup
-              ? "Create account"
-              : "Sign in"
+            ? reset
+              ? "Send reset link"
+              : signup
+                ? "Create account"
+                : "Sign in"
             : "Join demo"}{" "}
         <ArrowRight size={16} />
       </button>
       {apiMode && (
-        <button
-          type="button"
-          className="link"
-          onClick={() => setSignup(!signup)}
-        >
-          {signup ? "Use an existing account" : "Create an account"}
-        </button>
+        <>
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={() => changeMode(mode === "login" ? "signup" : "login")}
+          >
+            {mode === "login" ? "Create an account" : "Use an existing account"}
+          </button>
+          {mode === "login" && (
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={() => changeMode("reset-password")}
+            >
+              Forgot password?
+            </button>
+          )}
+        </>
       )}
     </form>
   );

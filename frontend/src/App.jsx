@@ -4,6 +4,8 @@ import {
   ArrowRight,
   ArrowUpRight,
   AudioLines,
+  Bell,
+  CalendarDays,
   ChevronDown,
   ChevronRight,
   Flag,
@@ -19,8 +21,11 @@ import {
   Sparkles,
   Target,
   UserRound,
+  Users,
   WifiOff,
   Zap,
+  CircleHelp,
+  History,
 } from "lucide-react";
 import { clubs, overs, short, read, save, TICK } from "./match.js";
 import {
@@ -30,6 +35,7 @@ import {
   prefix,
   apiMode,
   api,
+  refreshSession,
   setToken,
   selectMatch,
 } from "./transport.js";
@@ -45,6 +51,15 @@ import {
 } from "./Panels.jsx";
 import styles from "./Brand.module.css";
 import { ChaseTrend, InningsHighlights } from "./MatchInsights.jsx";
+import {
+  CatchUp,
+  DeliveryExplanation,
+  MatchCalendar,
+  ReplayTimeline,
+  WatchRoomPanel,
+  WicketAlerts,
+} from "./FanFeatures.jsx";
+import { useWatchRoom } from "./useWatchRoom.js";
 
 const nav = [
   ["Match centre", Activity],
@@ -68,7 +83,7 @@ function Chip({ b }) {
     </span>
   );
 }
-function Broadcast({ view, sync, live, toggle, step, head }) {
+function Broadcast({ view, sync, live, toggle, step, head, room, tools }) {
   return (
     <section className="broadcast">
       <div className="wave" aria-hidden="true">
@@ -88,7 +103,18 @@ function Broadcast({ view, sync, live, toggle, step, head }) {
           ? "Your score follows your viewing position."
           : "Sync the score to your stream. See each ball when you see it on screen."}
       </p>
-      {view ? (
+      {room ? (
+        <div className="bcontrols">
+          {room.host && (
+            <button disabled={view.seq >= head} onClick={step}>
+              <SkipForward size={15} /> Next ball
+            </button>
+          )}
+          <button onClick={tools.room}>
+            <Users size={16} /> Room chat
+          </button>
+        </div>
+      ) : view ? (
         <>
           <div className="bcontrols">
             <button onClick={toggle}>
@@ -111,6 +137,19 @@ function Broadcast({ view, sync, live, toggle, step, head }) {
           <RadioTower size={16} /> Sync my broadcast <ArrowRight size={16} />
         </button>
       )}
+      <div className="broadcast-tools">
+        <button onClick={tools.timeline}>
+          <History size={15} /> Replay timeline
+        </button>
+        {apiMode && !room && (
+          <button onClick={tools.room}>
+            <Users size={15} /> Watch room
+          </button>
+        )}
+        <button onClick={tools.alerts}>
+          <Bell size={15} /> Wicket alerts
+        </button>
+      </div>
     </section>
   );
 }
@@ -208,7 +247,7 @@ function Hero({ b, view, group, providerStatus }) {
     </section>
   );
 }
-function Feed({ rows, ask, paused, toggle }) {
+function Feed({ rows, explain, paused, toggle }) {
   const [filter, setFilter] = useState("All balls"),
     [count, setCount] = useState(8);
   const filtered = rows
@@ -262,11 +301,11 @@ function Feed({ rows, ask, paused, toggle }) {
           </div>
           <button
             className="ballask"
-            aria-label={"Ask about delivery " + b.label}
-            title="Ask about this ball"
-            onClick={() => ask(b.seq)}
+            aria-label={"Explain delivery " + b.label}
+            title="Explain this ball"
+            onClick={() => explain(b.seq)}
           >
-            <Sparkles size={15} />
+            <CircleHelp size={16} />
           </button>
         </article>
       ))}
@@ -380,9 +419,20 @@ function LiveFeedNotice({ enabled }) {
 }
 
 function MatchCentre({ matches }) {
-  const { history, status, event, sourceStatus, reconnect } = useFeed(),
-    head = history.at(-1)?.seq ?? 0;
-  const [view, setView] = useState(() => read(prefix + "view", null)),
+  const {
+      history: currentHistory,
+      status,
+      event,
+      sourceStatus,
+      reconnect,
+    } = useFeed(),
+    head = currentHistory.at(-1)?.seq ?? 0;
+  const [ownView, setView] = useState(() => {
+      const at = Number(new URLSearchParams(location.search).get("at"));
+      return Number.isSafeInteger(at) && at > 0
+        ? { seq: at, paused: true }
+        : read(prefix + "view", null);
+    }),
     [page, setPage] = useState("Match centre"),
     [tab, setTab] = useState(tabs[0]),
     [modal, setModal] = useState(""),
@@ -392,18 +442,34 @@ function MatchCentre({ matches }) {
       apiMode ? null : read(prefix + "user", null),
     ),
     [syncRows, setSyncRows] = useState([]),
-    [authError, setAuthError] = useState("");
+    [authError, setAuthError] = useState(""),
+    [restoredReplay, setRestoredReplay] = useState([]),
+    [replayError, setReplayError] = useState("");
+  const matchId = prefix === "krikbuzz.api.live." ? "live" : "demo";
+  const watch = useWatchRoom(user, matchId);
+  const view = watch.code
+    ? { seq: watch.room?.seq ?? 0, paused: true }
+    : ownView;
+  const history = useMemo(
+    () =>
+      [
+        ...new Map(
+          [...restoredReplay, ...currentHistory].map((ball) => [
+            ball.seq,
+            ball,
+          ]),
+        ).values(),
+      ].sort((a, b) => a.seq - b.seq),
+    [restoredReplay, currentHistory],
+  );
   const lastOnline = useRef(null),
     [missed, setMissed] = useState(null);
   useEffect(() => {
     if (status !== "Connected" && head && lastOnline.current === null)
       lastOnline.current = head;
-    if (
-      status === "Connected" &&
-      lastOnline.current !== null &&
-      head > lastOnline.current
-    ) {
-      if (!view) setMissed({ from: lastOnline.current, to: head });
+    if (status === "Connected" && lastOnline.current !== null) {
+      if (!view && head > lastOnline.current)
+        setMissed({ from: lastOnline.current, to: head });
       lastOnline.current = null;
     }
   }, [head, status, !!view]);
@@ -413,18 +479,44 @@ function MatchCentre({ matches }) {
   const balls = useMemo(() => viewedHistory(history, seq), [seq, history]),
     b = balls.at(-1),
     group = b ? balls.filter((x) => x.innings === b.innings) : [];
-  useEffect(() => save(prefix + "view", view), [view]);
+  useEffect(() => save(prefix + "view", ownView), [ownView]);
+  const needsReplay = apiMode && !!view?.seq && !b;
+  useEffect(() => {
+    if (!needsReplay) return;
+    const request = new AbortController();
+    setReplayError("");
+    api("matches/demo/replay?at=" + seq, { signal: request.signal })
+      .then((data) => {
+        if (!request.signal.aborted) setRestoredReplay(data.balls);
+      })
+      .catch((e) => {
+        if (!request.signal.aborted) setReplayError(e.message);
+      });
+    return () => request.abort();
+  }, [needsReplay, seq]);
   useEffect(() => {
     if (!apiMode) return;
-    api("auth/refresh", { method: "POST", retry: false })
+    let active = true;
+    const sessionExpired = () => setUser(null);
+    window.addEventListener("krikbuzz-session-expired", sessionExpired);
+    refreshSession()
       .then((d) => {
-        setToken(d.token);
-        setUser(d.user);
+        if (active && d) setUser(d.user);
       })
       .catch(() => {});
+    return () => {
+      active = false;
+      window.removeEventListener("krikbuzz-session-expired", sessionExpired);
+    };
   }, []);
   useEffect(() => {
-    if (!view || view.paused || view.seq >= head || status !== "Connected")
+    if (
+      watch.code ||
+      !view ||
+      view.paused ||
+      view.seq >= head ||
+      status !== "Connected"
+    )
       return;
     const current = lookup(history, view.seq),
       next = lookup(history, view.seq + 1);
@@ -435,8 +527,12 @@ function MatchCentre({ matches }) {
       Number.isFinite(delta) ? Math.max(100, delta) : TICK,
     );
     return () => clearTimeout(timer);
-  }, [view?.seq, view?.paused, head >= seq + 1, status]);
+  }, [view?.seq, view?.paused, head >= seq + 1, status, watch.code]);
   const live = () => {
+    if (watch.code) watch.leave();
+    const url = new URL(location.href);
+    url.searchParams.delete("at");
+    window.history.replaceState(null, "", url);
     setView(null);
     setMissed(null);
     setFeedPause(null);
@@ -449,6 +545,23 @@ function MatchCentre({ matches }) {
     setAnchor(n);
     setModal("ask");
   };
+  const explain = (n) => {
+    setAnchor(n);
+    setModal("explain");
+  };
+  const seek = (n) => {
+    if (watch.code) watch.seek(n);
+    else setView({ seq: n, paused: true });
+    setFeedPause(null);
+  };
+  const startReplay = (n) => {
+    seek(n);
+    setModal("");
+  };
+  const timelineRows = b
+    ? history.filter((ball) => ball.roundId === b.roundId)
+    : [];
+  const lastInRound = timelineRows.at(-1)?.seq || head;
   const openPage = (name) => {
     setPage(name);
     setModal("");
@@ -511,6 +624,14 @@ function MatchCentre({ matches }) {
             ))}
           </nav>
           <div className="headtools">
+            <button
+              className="calendar-nav"
+              aria-label="Match calendar"
+              title="Match calendar"
+              onClick={() => setModal("calendar")}
+            >
+              <CalendarDays size={18} />
+            </button>
             <button className="asknav" disabled={!b} onClick={() => ask()}>
               <Sparkles size={16} /> Ask the match
             </button>
@@ -594,8 +715,21 @@ function MatchCentre({ matches }) {
           </div>
         )}
         <LiveFeedNotice
-          enabled={apiMode && status === "Connected" && b?.matchId === "demo"}
+          enabled={
+            apiMode && !view && status === "Connected" && b?.matchId === "demo"
+          }
         />
+        {watch.code && (
+          <div className="notice watching-room" role="status">
+            <Users size={16} />
+            {watch.room?.host
+              ? "You’re hosting a watch room"
+              : watch.room
+                ? "Following " + watch.room.hostName
+                : "Watch room invitation"}
+            <button onClick={() => setModal("room")}>Open room</button>
+          </div>
+        )}
         {b ? (
           <>
             <Hero
@@ -617,7 +751,7 @@ function MatchCentre({ matches }) {
                 <Radio size={18} />
                 <span>Caught up · {missed.to - missed.from} deliveries</span>
                 <button onClick={() => setModal("recap")}>
-                  View deliveries
+                  60-second catch-up
                 </button>
                 <button
                   aria-label="Dismiss catch-up"
@@ -664,7 +798,7 @@ function MatchCentre({ matches }) {
                         }
                         paused={!!feedPause}
                         toggle={() => setFeedPause(feedPause ? null : seq)}
-                        ask={ask}
+                        explain={explain}
                       />
                     ) : tab === "Scorecard" ? (
                       <section className="card">
@@ -696,7 +830,7 @@ function MatchCentre({ matches }) {
                               <button
                                 className="moment"
                                 key={x.seq}
-                                onClick={() => ask(x.seq)}
+                                onClick={() => explain(x.seq)}
                               >
                                 <Chip b={x} />
                                 <span>
@@ -731,16 +865,18 @@ function MatchCentre({ matches }) {
               <aside>
                 <Broadcast
                   view={view}
-                  head={head}
+                  head={watch.code ? lastInRound : head}
+                  room={watch.room}
                   sync={sync}
                   live={live}
+                  tools={{
+                    timeline: () => setModal("timeline"),
+                    room: () => setModal("room"),
+                    alerts: () => setModal("alerts"),
+                  }}
                   toggle={() => setView((v) => ({ ...v, paused: !v.paused }))}
                   step={() =>
-                    setView((v) => ({
-                      ...v,
-                      seq: Math.min(head, v.seq + 1),
-                      paused: true,
-                    }))
+                    seek(Math.min(watch.code ? lastInRound : head, seq + 1))
                   }
                 />
                 {page !== "Predictions" &&
@@ -770,13 +906,31 @@ function MatchCentre({ matches }) {
         ) : (
           <section className="card empty" role="status">
             <Activity />
-            <h2>{view ? "Restoring your broadcast" : "Loading match"}</h2>
+            <h2>
+              {watch.code
+                ? "Joining watch room"
+                : view
+                  ? "Restoring your broadcast"
+                  : "Loading match"}
+            </h2>
             <p>
-              {status === "Service unavailable"
-                ? "Waiting for the match service."
-                : "Fetching the saved match position…"}
+              {watch.code && !user
+                ? "Sign in to see the host’s scorecard."
+                : replayError ||
+                  (status === "Service unavailable"
+                    ? "Waiting for the match service."
+                    : "Fetching the saved match position…")}
             </p>
-            {view && <button onClick={live}>Go live</button>}
+            {watch.code ? (
+              <button
+                className="fan-action"
+                onClick={() => setModal(user ? "room" : "auth")}
+              >
+                {user ? "Open room" : "Sign in"}
+              </button>
+            ) : (
+              view && <button onClick={live}>Go live</button>
+            )}
           </section>
         )}
         <footer>
@@ -808,7 +962,12 @@ function MatchCentre({ matches }) {
         <Dialog
           title={
             {
-              recap: "While you were away",
+              recap: "60-second catch-up",
+              timeline: "Replay timeline",
+              explain: "Explain this ball",
+              calendar: "Match calendar",
+              room: "Spoiler-free watch room",
+              alerts: "Wicket alerts",
               sync: "Sync your broadcast",
               ask: "Ask the match",
               auth: apiMode ? "Fan account" : "Join the demo",
@@ -818,26 +977,54 @@ function MatchCentre({ matches }) {
           close={() => setModal("")}
         >
           {modal === "recap" ? (
-            <div className="stack">
-              <p className="muted">
-                Recovered deliveries in playing order
-                {recovered.length < missed.to - missed.from
-                  ? " · showing the most recent " + recovered.length
-                  : ""}
-                .
-              </p>
-              {recovered.map((x) => (
-                <div key={x.seq} className="moment">
-                  <Chip b={x} />
-                  <span>
-                    <b>
-                      Innings {x.innings} · {x.label}
-                    </b>
-                    <small>{x.commentary}</small>
-                  </span>
-                </div>
-              ))}
-            </div>
+            <CatchUp
+              rows={recovered}
+              previous={lookup(history, missed.from)}
+              count={missed.to - missed.from}
+              onReplay={startReplay}
+            />
+          ) : modal === "timeline" ? (
+            <ReplayTimeline
+              rows={timelineRows}
+              seq={seq}
+              canSeek={!watch.code || !!watch.room?.host}
+              onSeek={seek}
+            />
+          ) : modal === "explain" ? (
+            <DeliveryExplanation
+              ball={lookup(history, anchor)}
+              previous={lookup(history, anchor - 1)}
+              ask={ask}
+            />
+          ) : modal === "calendar" ? (
+            <MatchCalendar liveMatch={liveMetadata} />
+          ) : modal === "room" ? (
+            <WatchRoomPanel
+              room={watch.room}
+              messages={watch.messages}
+              code={watch.code}
+              user={user}
+              seq={seq}
+              ready={!!b}
+              matchId={matchId}
+              error={watch.error}
+              create={() => watch.create(seq)}
+              sendMessage={(text) => watch.send(text, seq)}
+              leave={() => {
+                watch.leave();
+                setModal("");
+              }}
+              signIn={() => setModal("auth")}
+            />
+          ) : modal === "alerts" ? (
+            <WicketAlerts
+              match={matchId}
+              ball={b}
+              user={user}
+              archived={matchId === "live" && providerStatus === "finished"}
+              locked={!!view}
+              signIn={() => setModal("auth")}
+            />
           ) : modal === "sync" ? (
             <Sync
               balls={syncRows}
@@ -854,7 +1041,7 @@ function MatchCentre({ matches }) {
               done={(u) => {
                 setUser(u);
                 if (!apiMode) save(prefix + "user", u);
-                setModal("");
+                setModal(watch.code ? "room" : "");
               }}
             />
           ) : (
@@ -866,7 +1053,7 @@ function MatchCentre({ matches }) {
                 className="primary"
                 onClick={async () => {
                   try {
-                    if (apiMode) await api("auth/logout", { method: "POST" });
+                    if (apiMode) await api("auth/logout", { body: {} });
                     setToken("");
                     setUser(null);
                     save(prefix + "user", null);

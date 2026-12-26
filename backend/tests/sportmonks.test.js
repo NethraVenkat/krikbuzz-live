@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeFixture } from "../src/sportmonks.js";
+import { createMatchCalendar } from "../src/match-calendar.js";
+import { wicketNotification } from "../src/wicket-alerts.js";
 
 export function fixture(count = 7) {
   const home = { id: 1, name: "Home", code: "HOM" };
@@ -56,4 +58,52 @@ test("rejects incomplete, inconsistent and unsupported provider data", () => {
   const gap = fixture();
   gap.balls.splice(2, 1);
   assert.throws(() => normalizeFixture(gap), /gap|reconciling/);
+});
+
+test("calendar reuses provider results and only opens known completed fixtures", async (t) => {
+  const completed = {
+    ...fixture(),
+    status: "Finished",
+    starting_at: new Date().toISOString(),
+    runs: [{ team_id: 1, score: 95, wickets: 2, overs: 10, inning: 1 }],
+  };
+  const requests = t.mock.method(globalThis, "fetch", async (url) =>
+    Response.json({
+      data: url.pathname.endsWith("/fixtures")
+        ? [completed]
+        : {
+            ...completed,
+            batting: [
+              {
+                batsman: { fullname: "Opening batter" },
+                score: 55,
+                ball: 30,
+                scoreboard: "S1",
+              },
+            ],
+          },
+    }),
+  );
+  const calendar = createMatchCalendar("test-secret", { warn() {} });
+  const schedule = await calendar.load();
+  assert.equal(schedule.fixtures[0].innings[0].runs, 95);
+  assert.equal(schedule.fixtures[0].home, "Home");
+  await assert.rejects(calendar.scorecard("999"), { statusCode: 404 });
+  assert.equal((await calendar.scorecard("42")).batting[0].runs, 55);
+  await calendar.load();
+  assert.equal(requests.mock.callCount(), 2);
+  assert.doesNotMatch(JSON.stringify(schedule), /test-secret/);
+});
+
+test("spoiler-free push omits the score and opens just before the dismissal", () => {
+  const ball = {
+    matchId: "demo",
+    team: "MUM",
+    seq: 18,
+    label: "2.5",
+    scoreAfter: { runs: 21, wickets: 2 },
+  };
+  assert.doesNotMatch(wicketNotification(ball, true).body, /21\/2|MUM/);
+  assert.match(wicketNotification(ball, true).url, /at=17/);
+  assert.match(wicketNotification(ball, false).body, /21\/2/);
 });

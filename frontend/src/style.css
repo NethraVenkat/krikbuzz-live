@@ -1222,3 +1222,133 @@ button svg {
 .innings-insight .moment {
   justify-content: space-between;
 }
+.calendar-nav {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  border: 1px solid #7b9887;
+  border-radius: 9px;
+  color: inherit;
+}
+.broadcast-tools,
+.fan-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.broadcast-tools {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #426453;
+}
+.broadcast-tools button,
+.fan-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid #cdd8cc;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.fan-action {
+  color: #164837;
+  background: #f1f6ee;
+}
+.broadcast-tools button {
+  color: #eef9e7;
+  border-color: #739782;
+  background: #1c4938;
+}
+.fan-action:hover:not(:disabled),
+.broadcast-tools button:hover {
+  border-color: #5b9b75;
+}
+.replay-score {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #eef4e8;
+  color: #164837;
+}
+.replay-score strong {
+  font-variant-numeric: tabular-nums;
+}
+.dialogbody input[type="range"] {
+  padding: 0;
+  min-height: 38px;
+  accent-color: #215c43;
+  cursor: pointer;
+}
+.fan-scroll {
+  max-height: min(360px, 52vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 3px;
+}
+.fan-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.fan-stat-grid > div {
+  display: grid;
+  gap: 3px;
+  padding: 10px;
+  background: #edf3e7;
+  border-radius: 7px;
+}
+.fan-stat-grid strong {
+  font-size: 22px;
+  color: #215c43;
+}
+.fan-stat-grid span {
+  font-size: 12px;
+}
+.delivery-facts {
+  padding-inline-start: 20px;
+  margin: 0;
+}
+.delivery-facts li + li {
+  margin-top: 9px;
+}
+.fixture-row {
+  display: grid;
+  gap: 8px;
+  padding: 12px 4px;
+  border-bottom: 1px solid #dce4d8;
+}
+.fixture-row h3 {
+  font-size: 16px;
+}
+.fixture-row .fan-action {
+  justify-self: start;
+}
+.archive-score {
+  overflow-x: auto;
+}
+.archive-score table + table {
+  margin-top: 12px;
+}
+.fan-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.fan-check input {
+  width: auto;
+  accent-color: #215c43;
+}
+.fan-scroll button:disabled {
+  opacity: 0.8;
+  cursor: default;
+}

@@ -67,3 +67,10 @@ Without an Admin service account, the backend verifies Firebase ID tokens using 
 - Set `API_ORIGIN` to the public URL and run `npm run test:load` in `backend` to check 50 WebSocket clients against the persisted delivery log.
 
 The replay endpoint is `GET /api/matches/demo/balls?since=N`. The raw WebSocket endpoint is `/ws?matchId=demo&since=N`. Authenticated writes use the bearer token returned by `POST /api/auth/signup` or `POST /api/auth/login`.
+
+### Fan tools
+
+- My Broadcast includes a delivery timeline and invite-only watch rooms. Room guests sign in and follow the host’s ball position. Room chat is moderated and follows that position, even after a rewind.
+- The reconnect recap groups missed deliveries by innings. Each highlight opens a replay. The question mark beside a delivery explains the scoring and chase from the recorded ball.
+- The match calendar lists recent results and upcoming T20s covered by Sportmonks. Completed fixtures can be opened as scorecards.
+- Opt in to wicket alerts per match in a browser that supports Web Push on HTTPS. Spoiler-free alerts hide the score and dismissal details. Server-side push keys live in MongoDB and are reused across deploys. Render must be running to send new alerts.

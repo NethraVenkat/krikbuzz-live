@@ -8,38 +8,76 @@ export function selectMatch(id) {
   prefix = "krikbuzz." + (apiMode ? "api." + activeMatch : "demo") + ".";
 }
 let token = "";
+let pendingRefresh;
+let authVersion = 0;
+export function refreshSession() {
+  if (pendingRefresh) return pendingRefresh;
+  const version = authVersion;
+  const request = api("auth/refresh", { body: {}, retry: false })
+    .then((session) => {
+      if (version !== authVersion) return null;
+      token = session.token;
+      return session;
+    })
+    .catch((error) => {
+      if (version === authVersion && error.status === 401) {
+        token = "";
+        window.dispatchEvent(new Event("krikbuzz-session-expired"));
+      }
+      throw error;
+    })
+    .finally(() => {
+      if (pendingRefresh === request) pendingRefresh = undefined;
+    });
+  pendingRefresh = request;
+  return request;
+}
 export async function api(path, { body, method, signal, retry = true } = {}) {
   path = path.replace(/^matches\/demo\//, "matches/" + activeMatch + "/");
+  const sentToken = token;
+  const version = authVersion;
   const response = await fetch("/api/" + path, {
     method: method ?? (body ? "POST" : "GET"),
     credentials: "same-origin",
     headers: {
       ...(body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(sentToken ? { Authorization: "Bearer " + sentToken } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal,
   });
-  if (response.status === 401 && retry && token && !path.startsWith("auth/")) {
-    const renewed = await api("auth/refresh", { method: "POST", retry: false });
-    token = renewed.token;
+  if (
+    response.status === 401 &&
+    retry &&
+    sentToken &&
+    version === authVersion &&
+    !path.startsWith("auth/")
+  ) {
+    if (sentToken === token && !(await refreshSession()))
+      throw Error("Please sign in again.");
+    if (version !== authVersion) throw Error("Please sign in again.");
     return api(path, { body, method, signal, retry: false });
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok)
-    throw new Error(
-      data.message ||
-        {
-          401: "Please sign in again.",
-          409: "This prediction is locked or already submitted.",
-          422: "This message was blocked by moderation.",
-          429: "Please wait before sending another message.",
-        }[response.status] ||
-        "The match service is unavailable.",
+    throw Object.assign(
+      new Error(
+        data.message ||
+          {
+            401: "Please sign in again.",
+            409: "This prediction is locked or already submitted.",
+            422: "This message was blocked by moderation.",
+            429: "Please wait before sending another message.",
+          }[response.status] ||
+          "The match service is unavailable.",
+      ),
+      { status: response.status },
     );
   return data;
 }
 export const setToken = (t) => {
+  authVersion++;
+  pendingRefresh = undefined;
   token = t || "";
 };
 function initEpoch() {

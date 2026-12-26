@@ -8,6 +8,9 @@ import { createAuth } from "./auth.js";
 import { createHub } from "./hub.js";
 import { aiService, runWorker } from "./ai.js";
 import { SportmonksStore } from "./sportmonks.js";
+import { registerFanRooms } from "./fan-rooms.js";
+import { createMatchCalendar } from "./match-calendar.js";
+import { registerWicketAlerts } from "./wicket-alerts.js";
 
 const str = (min, max) => ({ type: "string", minLength: min, maxLength: max });
 const integer = (min, max = Number.MAX_SAFE_INTEGER) => ({
@@ -128,6 +131,28 @@ export async function buildApp(settings, options = {}) {
     const fan = async (req) => {
       req.fan = await auth.verify(bearer(req));
     };
+    const calendar = createMatchCalendar(settings.sportmonksToken, app.log);
+    app.get("/api/match-calendar", async () => calendar.load());
+    app.get(
+      "/api/match-calendar/:fixture/scorecard",
+      {
+        config: { rateLimit: { max: 40, timeWindow: "1 minute" } },
+      },
+      async (req) => calendar.scorecard(req.params.fixture),
+    );
+    await registerFanRooms(app, { store, live, fan, ai });
+    const sendWicketAlert = await registerWicketAlerts(app, {
+      store,
+      live,
+      fan,
+      settings,
+    });
+    const queueWicket = (ball) => {
+      if (ball?.wicket)
+        sendWicketAlert(ball).catch(() =>
+          app.log.warn("Wicket notification delivery failed"),
+        );
+    };
     const authLimit = { rateLimit: { max: 30, timeWindow: "1 minute" } };
     const cookies = {
       path: "/api/auth",
@@ -173,9 +198,21 @@ export async function buildApp(settings, options = {}) {
     app.post("/api/auth/refresh", { config: authLimit }, async (req, reply) =>
       signed(reply, await auth.refresh(req.cookies.krikbuzz_refresh)),
     );
+    app.post(
+      "/api/auth/reset-password",
+      {
+        schema: { body: shape({ email: credentials.email }) },
+        config: { rateLimit: { max: 6, timeWindow: "10 minutes" } },
+      },
+      async (req, reply) => {
+        await auth.resetPassword(req.body.email);
+        reply.header("Cache-Control", "no-store");
+        return { ok: true };
+      },
+    );
     app.post("/api/auth/logout", async (req, reply) => {
       await auth.logout(req.cookies.krikbuzz_refresh, bearer(req));
-      reply.clearCookie("krikbuzz_refresh", { path: cookies.path });
+      reply.clearCookie("krikbuzz_refresh", cookies);
       return { ok: true };
     });
     app.get("/api/matches", async () => [
@@ -183,6 +220,29 @@ export async function buildApp(settings, options = {}) {
       await store.snapshot(),
     ]);
     const base = "/api/matches/:id/";
+    app.get(
+      base + "replay",
+      {
+        schema: { querystring: shape({ at: integer(1) }) },
+      },
+      async (req) => {
+        const marker = await req.matchStore.ball(req.query.at);
+        if (!marker) throw fail(404, "That replay position is unavailable.");
+        const balls = await req.matchStore.db
+          .collection("balls")
+          .find(
+            {
+              matchId: req.params.id,
+              roundId: marker.roundId,
+              seq: { $lte: marker.seq },
+            },
+            { projection: { _id: 0 } },
+          )
+          .sort({ seq: 1 })
+          .toArray();
+        return { balls };
+      },
+    );
     app.get(
       base + "balls",
       { schema: { querystring: shape({ since: integer(0) }, []) } },
@@ -307,6 +367,7 @@ export async function buildApp(settings, options = {}) {
       const result = await store.advance(force);
       if (result) {
         hub.notify(result.ball);
+        queueWicket(result.ball);
         if (result.settled)
           hub.notify({ type: "leaderboard", seq: result.ball.seq });
       }
@@ -351,6 +412,7 @@ export async function buildApp(settings, options = {}) {
             if (balls.length)
               liveHub.notify({ type: "leaderboard", seq: balls.at(-1).seq });
             const status = (await live.head()).sourceStatus;
+            if (status === "live") for (const ball of balls) queueWicket(ball);
             if (status && status !== lastSourceStatus) {
               lastSourceStatus = status;
               liveHub.notify({ type: "source-status", status });
