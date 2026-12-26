@@ -418,10 +418,14 @@ export async function buildApp(settings, options = {}) {
               liveHub.notify({ type: "source-status", status });
             }
           })
-          .catch(() => {
+          .catch((error) => {
             // Never log the request URL because it contains the provider token.
             app.log.warn(
-              "Sportmonks sync unavailable or history needs reconciliation",
+              {
+                reason: error.feedReason || "reconciliation_or_network",
+                upstreamStatus: error.upstreamStatus,
+              },
+              "Sportmonks sync failed",
             );
             if (lastSourceStatus !== "stale") {
               lastSourceStatus = "stale";

@@ -3,8 +3,12 @@ import { MatchStore } from "./store.js";
 import { award, bucket } from "../../frontend/src/match.js";
 
 const integer = (n) => Number.isSafeInteger(n) && n >= 0;
+const deliveryIncludes =
+  "localteam,visitorteam,balls.score,balls.batsman,balls.bowler,balls.team,runs";
 const providerError = (status) =>
   Object.assign(Error("Sportmonks request failed."), {
+    upstreamStatus: status,
+    retryable: status === undefined || status === 408 || status >= 500,
     feedReason:
       status === 401
         ? "invalid_token"
@@ -277,6 +281,40 @@ export class SportmonksStore extends MatchStore {
         );
     }
   }
+  async providerData(path, include) {
+    const url = new URL("https://cricket.sportmonks.com/api/v2.0/" + path);
+    url.searchParams.set("api_token", this.token);
+    if (include) url.searchParams.set("include", include);
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => {
+      throw providerError();
+    });
+    if (!response.ok) throw providerError(response.status);
+    const body = await response.json().catch(() => {
+      throw providerError();
+    });
+    return body?.data;
+  }
+  async fetchFixture(fixtureId) {
+    try {
+      const fixture = await this.providerData(
+        "fixtures/" + fixtureId,
+        deliveryIncludes,
+      );
+      if (String(fixture?.id) !== fixtureId)
+        throw Error("Unexpected fixture.");
+      return fixture;
+    } catch (error) {
+      if (!error.retryable) throw error;
+      const fixtures = await this.providerData("livescores", deliveryIncludes);
+      const fixture =
+        Array.isArray(fixtures) &&
+        fixtures.find((row) => String(row.id) === fixtureId);
+      if (!fixture) throw error;
+      return fixture;
+    }
+  }
   async fetchAndSync() {
     let head = await this.head();
     this.fixtureId = head.fixtureId;
@@ -286,15 +324,7 @@ export class SportmonksStore extends MatchStore {
     ) {
       if (Date.now() < (this.nextDiscovery || 0)) return [];
       this.nextDiscovery = Date.now() + 30000;
-      const discovery = new URL(
-        "https://cricket.sportmonks.com/api/v2.0/livescores",
-      );
-      discovery.searchParams.set("api_token", this.token);
-      const response = await fetch(discovery, {
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) throw providerError(response.status);
-      const fixtures = (await response.json()).data;
+      const fixtures = await this.providerData("livescores");
       if (!Array.isArray(fixtures))
         throw Error("Sportmonks did not return a fixture list.");
       const candidate =
@@ -336,19 +366,7 @@ export class SportmonksStore extends MatchStore {
       );
       head = await this.head();
     }
-    const url = new URL(
-      "https://cricket.sportmonks.com/api/v2.0/fixtures/" + this.fixtureId,
-    );
-    url.searchParams.set("api_token", this.token);
-    url.searchParams.set(
-      "include",
-      "localteam,visitorteam,balls.score,balls.batsman,balls.bowler,balls.team,runs",
-    );
-    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw providerError(response.status);
-    const fixture = (await response.json()).data;
-    if (String(fixture?.id) !== this.fixtureId)
-      throw Error("Unexpected fixture.");
+    const fixture = await this.fetchFixture(this.fixtureId);
     const offset = head.fixtureOffset || 0;
     const roundId = head.liveRound || 1;
     const rows = normalizeFixture(fixture).map((b, i) => ({

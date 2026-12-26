@@ -484,44 +484,47 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
   const away = { id: 2, name: "Away", code: "AWY" };
   let count = 7,
     fixtureId = 42,
-    upstreamStatus = 200;
-  t.mock.method(globalThis, "fetch", async (url) => {
-    if (upstreamStatus !== 200)
-      return new Response(null, { status: upstreamStatus });
-    if (url.pathname.endsWith("/livescores"))
+    upstreamStatus = 200,
+    fallbackAvailable = true;
+  const providerFetch = t.mock.method(globalThis, "fetch", async (url) => {
+    const livescores = url.pathname.endsWith("/livescores");
+    if (livescores && !url.searchParams.has("include"))
       return Response.json({
         data: [{ id: fixtureId, type: "T20", live: true, status: "Live" }],
       });
-    return Response.json({
-      data: {
-        id: fixtureId,
-        type: "T20",
-        live: true,
-        status: "Live",
-        localteam: home,
-        visitorteam: away,
-        runs: [{ inning: 1, score: 5, wickets: 0 }],
-        balls: Array.from({ length: count }, (_, i) => {
-          const n = Math.max(0, i - 1);
-          return {
-            id: i + 1,
-            scoreboard: "S1",
-            ball: Math.floor(n / 6) + ((n % 6) + 1) / 10,
-            team_id: 1,
-            team: home,
-            batsman_id: 11,
-            bowler_id: 21,
-            batsman: { fullname: "Home Batter" },
-            bowler: { fullname: "Away Bowler" },
-            score: {
-              runs: i === 0 ? 1 : i === 2 ? 4 : 0,
-              ball: i !== 0,
-              is_wicket: false,
-            },
-          };
-        }),
-      },
-    });
+    if (livescores && !fallbackAvailable)
+      return new Response(null, { status: 503 });
+    if (!livescores && upstreamStatus !== 200)
+      return new Response(null, { status: upstreamStatus });
+    const fixture = {
+      id: fixtureId,
+      type: "T20",
+      live: true,
+      status: "Live",
+      localteam: home,
+      visitorteam: away,
+      runs: [{ inning: 1, score: 5, wickets: 0 }],
+      balls: Array.from({ length: count }, (_, i) => {
+        const n = Math.max(0, i - 1);
+        return {
+          id: i + 1,
+          scoreboard: "S1",
+          ball: Math.floor(n / 6) + ((n % 6) + 1) / 10,
+          team_id: 1,
+          team: home,
+          batsman_id: 11,
+          bowler_id: 21,
+          batsman: { fullname: "Home Batter" },
+          bowler: { fullname: "Away Bowler" },
+          score: {
+            runs: i === 0 ? 1 : i === 2 ? 4 : 0,
+            ball: i !== 0,
+            is_wicket: false,
+          },
+        };
+      }),
+    };
+    return Response.json({ data: livescores ? [fixture] : fixture });
   });
   try {
     const readiness = async () =>
@@ -535,6 +538,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     await assert.rejects(replica.live.sync());
     assert.equal((await readiness()).state, "plan_access");
     assert.doesNotMatch(JSON.stringify(await readiness()), /fixture-token/);
+    assert.equal(providerFetch.mock.callCount(), 1);
     upstreamStatus = 200;
     replica.live.retryAfter = 0;
     assert.equal((await replica.live.sync()).length, 7);
@@ -561,7 +565,11 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     });
     assert.equal(pick.statusCode, 201, pick.body);
     count = 13;
-    assert.equal((await replica.live.sync()).length, 6);
+    upstreamStatus = 503;
+    const recovered = await replica.live.sync();
+    assert.deepEqual(recovered.map((ball) => ball.seq), [8, 9, 10, 11, 12, 13]);
+    assert.equal((await readiness()).state, "live");
+    assert.equal((await replica.live.sync()).length, 0);
     const mine = (
       await replica.app.inject({
         url: "/api/matches/live/predictions/mine",
@@ -575,6 +583,18 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
       ).json().balls.length,
       6,
     );
+    count = 19;
+    fallbackAvailable = false;
+    await assert.rejects(replica.live.sync());
+    assert.equal((await readiness()).state, "provider_unavailable");
+    assert.equal((await replica.live.head()).seq, 13);
+    upstreamStatus = 200;
+    replica.live.retryAfter = 0;
+    assert.deepEqual(
+      (await replica.live.sync()).map((ball) => ball.seq),
+      [14, 15, 16, 17, 18, 19],
+    );
+    assert.equal((await readiness()).state, "live");
     assert.equal(
       (
         await replica.app.inject({
@@ -593,7 +613,7 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
     count = 7;
     assert.equal((await replica.live.sync()).length, 7);
     const rotated = await replica.live.snapshot();
-    assert.equal(rotated.seq, 20);
+    assert.equal(rotated.seq, 26);
     assert.equal(rotated.roundId, 2);
   } finally {
     await replica.app.close();

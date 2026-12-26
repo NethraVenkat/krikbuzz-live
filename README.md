@@ -13,7 +13,7 @@ Sportmonks was selected for its documented [fixture ball includes](https://docs.
 3. Optionally set `SPORTMONKS_FIXTURE_ID` to a numeric T20 fixture ID. Without it, the service discovers a covered live T20 and rotates to another after completion. A pinned fixture remains pinned.
 4. Restart the backend. `GET /api/matches` lists `live` when verified deliveries are available. Select the provider match in the web interface. The demo remains available separately.
 
-The server polls Sportmonks every 3.5 seconds, persists reconciled deliveries, and broadcasts them over `/ws?matchId=live&since=N`. Upstream delivery latency and polling mean end-to-end updates can exceed one second. The WebSocket hub distributes a ball once it is stored. Provider quotas and coverage apply.
+The server polls Sportmonks every 3.5 seconds during normal operation. When the fixture endpoint times out or returns a server error, the server tries the same fixture through Sportmonks' live-score endpoint. After a successful poll, it validates the full delivery history, appends missed balls in order, and broadcasts them. Reconnecting clients replay those balls over `/ws?matchId=live&since=N`. Upstream delivery latency and polling mean end-to-end updates can exceed one second. Provider quotas and coverage apply.
 
 `GET /api/feed-status` displays the provider readiness without exposing credentials. Check it after deploying to see whether the service is waiting for coverage or whether Sportmonks rejected the token or plan.
 
