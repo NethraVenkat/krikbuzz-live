@@ -29,6 +29,73 @@ function Action({ icon: Icon, children, ...props }) {
   );
 }
 
+function MatchVideo({ playerUrl, liveVideoStatus, onScoreReplay }) {
+  const frame = React.useRef(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const replay = "https://www.youtube.com/watch?v=p6_rxX7JgUE";
+  const title = "England Women vs New Zealand · 1st T20, 2021";
+  useEffect(() => {
+    if (playerUrl) return;
+    function receive(event) {
+      if (event.origin !== "https://www.youtube.com" ||
+          event.source !== frame.current?.contentWindow) return;
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (message.event === "onError") setUnavailable(true);
+    }
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [playerUrl]);
+  useEffect(() => {
+    if (unavailable && onScoreReplay) onScoreReplay();
+  }, [unavailable, onScoreReplay]);
+  if (unavailable) return (
+    <div className="card replay-availability">
+      <p role="status">Video unavailable. You can replay the recorded deliveries.</p>
+      <a href={replay} target="_blank" rel="noopener noreferrer">Open on YouTube</a>
+    </div>
+  );
+  return (
+    <>
+      {!playerUrl && (
+        <div className="card replay-availability">
+          <p role="status">{liveVideoStatus}</p>
+          {onScoreReplay && (
+            <button type="button" className="fan-action" onClick={onScoreReplay}>
+              <Play size={16} aria-hidden="true" /> Replay score from the start
+            </button>
+          )}
+        </div>
+      )}
+      {!playerUrl && (
+        <div className="replay-availability">
+          <strong>Full match replay · {title}</strong>
+          <a href={replay} target="_blank" rel="noopener noreferrer">Open on YouTube</a>
+        </div>
+      )}
+      <iframe
+        ref={frame}
+        className="replay-live-player"
+        src={playerUrl || "https://www.youtube.com/embed/p6_rxX7JgUE?autoplay=1&mute=1&playsinline=1&enablejsapi=1&origin=" + encodeURIComponent(location.origin)}
+        title={playerUrl ? "Official live cricket telecast" : title}
+        allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+        onLoad={() => {
+          if (playerUrl) return;
+          const player = frame.current?.contentWindow;
+          const origin = "https://www.youtube.com";
+          player?.postMessage(JSON.stringify({event: "listening"}), origin);
+          player?.postMessage(JSON.stringify({event: "command", func: "addEventListener", args: ["onError"]}), origin);
+        }}
+      />
+    </>
+  );
+}
 export function ReplayTimeline({
   rows,
   seq,
@@ -75,31 +142,23 @@ export function ReplayTimeline({
   }
   return (
     <div className={showOverJump ? "stack replay-controls" : "stack"}>
-      {showOverJump && !playerUrl && (
-        <div className="card replay-availability">
-          <p role="status">{liveVideoStatus}</p>
-          {canSeek && rows.length > 1 && (
-            <button
-              type="button"
-              className="fan-action"
-              onClick={() => onSeek(rows[0].seq, { play: true })}
-            >
-              <Play size={16} aria-hidden="true" /> Replay from the start
-            </button>
-          )}
+      {showOverJump && !synced && (
+        <MatchVideo
+          key={playerUrl || "archive"}
+          playerUrl={playerUrl}
+          liveVideoStatus={liveVideoStatus}
+          onScoreReplay={canSeek && rows.length > 1 ? () => onSeek(rows[0].seq, { play: true }) : undefined}
+        />
+      )}
+      {showOverJump && synced && (
+        <div className="replay-availability">
+          <strong>Ball-by-ball replay</strong>
+          <button className="fan-action" onClick={() => onSeek(rows[0].seq, {play: true})} disabled={!canSeek}>
+            Replay score from the start
+          </button>
         </div>
       )}
-      {playerUrl ? (
-        <iframe
-          className="replay-live-player"
-          key={playerUrl}
-          src={playerUrl}
-          title="Official live cricket telecast"
-          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-        />
-      ) : <div className={"replay-score" + (showOverJump ? " replay-preview" : "")}>
+      {(!showOverJump || synced) && <div className={"replay-score" + (showOverJump ? " replay-preview" : "")}>
         <span>
           Innings {current.innings} · Ball {current.label}
         </span>

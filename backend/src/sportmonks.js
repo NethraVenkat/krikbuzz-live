@@ -239,7 +239,7 @@ export class SportmonksStore extends MatchStore {
     const checkedAt = h.feedCheckedAt || h.checkedAt || null;
     const state = h.feedReason || (h.seq ? h.sourceStatus || "waiting" : "waiting");
     const fixtureId = String(h.fixtureId);
-    const scheduled = h.fixtureId && await scheduleBroadcaster?.(fixtureId);
+    const scheduled = h.seq && h.fixtureId && await scheduleBroadcaster?.(fixtureId);
     const override = telecasts?.get(fixtureId);
     const broadcaster = override
       ? { url: override, label: "Official broadcaster" }
