@@ -37,6 +37,29 @@ test("only returns the configured broadcaster for the current verified live fixt
   );
 });
 
+test("a confirmed completed fixture with broken history keeps its verified prefix and releases the feed", async () => {
+  const head = { seq: 42, fixtureId: "70810", liveRound: 3 };
+  const store = {
+    matchId: "live",
+    fixtureId: head.fixtureId,
+    db: { collection: () => ({
+      findOneAndUpdate: async () => head,
+      updateOne: async () => {},
+    }) },
+    head: async () => head,
+    fetchAndSync: async () => { throw Error("Provider history is incomplete."); },
+    finishFixture: async (current, changes) => Object.assign(current, changes),
+  };
+  const sync = SportmonksStore.prototype.sync.bind(store);
+  assert.deepEqual(await sync(undefined, undefined, async (id) => id === "70810"), []);
+  assert.equal(head.fixtureClosed, true);
+  assert.equal(head.sourceStatus, "stale");
+  assert.equal(head.seq, 42);
+  store.providerData = async () => [];
+  await SportmonksStore.prototype.fetchAndSync.call(store, head);
+  assert.ok(store.nextDiscovery > Date.now());
+});
+
 test("BBL broadcaster links are available before play and completed matches have no live badge", async () => {
   const fixture = { id: "70811", startsAt: "2026-12-28T08:15:00Z", league: "Big Bash League" };
   const broadcaster = broadcasterForFixture(fixture);

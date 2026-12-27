@@ -45,7 +45,7 @@ export function useWatchRoom(user, matchId) {
       } catch (e) {
         if (!request.signal.aborted) setError(e.message);
       } finally {
-        if (!request.signal.aborted) timer = setTimeout(poll, 4000);
+        if (!request.signal.aborted) timer = setTimeout(poll, 1200);
       }
     };
     poll();

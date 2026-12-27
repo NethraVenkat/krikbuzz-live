@@ -257,13 +257,22 @@ export function Ask({ balls }) {
       recognition.current.stop();
       return;
     }
-    const session = new SpeechRecognition();
+    let session;
+    try {
+      session = new SpeechRecognition();
+    } catch {
+      setVoiceError("Speech recognition is unavailable. You can type your question.");
+      return;
+    }
     recognition.current = session;
     session.lang = navigator.language;
     session.onresult = (event) => {
       if (recognition.current !== session) return;
       const transcript = event.results[0]?.[0]?.transcript?.trim();
-      if (transcript) setQ(transcript.slice(0, 300));
+      if (transcript) {
+        setQ(transcript.slice(0, 300));
+        setAnswer(null);
+      }
     };
     session.onerror = (event) => {
       if (recognition.current !== session) return;
@@ -349,7 +358,10 @@ export function Ask({ balls }) {
         <input
           aria-label="Your match question"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setAnswer(null);
+          }}
           placeholder="Ask about the match…"
           maxLength={300}
         />
@@ -368,7 +380,7 @@ export function Ask({ balls }) {
         <button
           className="primary"
           aria-label="Ask question"
-          disabled={busy || !q.trim()}
+          disabled={busy || listening || !q.trim()}
         >
           <Send size={16} />
         </button>

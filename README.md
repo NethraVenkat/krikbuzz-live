@@ -23,6 +23,8 @@ Set `LIVE_TELECAST_URLS` on the backend to a JSON object mapping Sportmonks fixt
 
 To play live video inside Replay, set `LIVE_TELECAST_EMBED_URLS` to a JSON object mapping Sportmonks fixture IDs to broadcaster-approved HTTPS iframe player URLs. The provider must allow the Krikbuzz origin to frame the player. Replay shows the player while that fixture is verified live and the score is at the live position. A public watch page can be supplied separately through `LIVE_TELECAST_URLS`.
 
+Replay plays a built-in simulated cricket clip while an approved live stream is unavailable. Use **Replay score from the start** for the selected match's recorded deliveries.
+
 This adapter supports ordinary two-innings T20 fixtures. It applies verified attribution and runs corrections in place, updates the cumulative score and target, and regrades affected completed overs. The delivery identity, legal-ball count, and wickets must agree. Revised targets and super overs require separate scoring logic. The last verified score remains visible while the feed is delayed.
 
 ## Run locally
@@ -94,6 +96,13 @@ At larger audiences the main bottleneck is holding and serving connections on on
 ### Fan tools
 
 - My Broadcast includes a delivery timeline and invite-only watch rooms. Room guests sign in and follow the host’s ball position. Room chat is moderated and follows that position, even after a rewind.
+
+### Bonus demo
+
+1. Sign in on two devices. On the host, sync to a delivery, pause, and start a watch room. Open the invite on the guest, send a room message, then rewind on the host. Confirm both scores agree and the later message disappears on the guest.
+2. After viewing a scorecard online, disconnect the guest, reload, and confirm the score persists. Reconnect after several deliveries and open the catch-up recap.
+3. Enable spoiler-safe wicket alerts on a browser with notifications permitted. Close the scorecard, wait for a wicket, then open the notification. Confirm the scorecard opens just before the dismissal.
+4. Open Ask while paused at a delivery. Dictate a question, edit the transcript, and submit it. The answer shows the innings and overs used. The text input is available when speech recognition is unavailable.
 - The reconnect recap groups missed deliveries by innings. Each highlight opens a replay. The question mark beside a delivery explains the scoring and chase from the recorded ball.
 - The match calendar lists recent results and upcoming T20s covered by Sportmonks. Completed fixtures can be opened as scorecards.
 - Opt in to wicket alerts per match in a browser that supports Web Push on HTTPS. Spoiler-free alerts hide the score and dismissal details. Server-side push keys live in MongoDB and are reused across deploys. Render must be running to send new alerts.

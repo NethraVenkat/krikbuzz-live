@@ -652,7 +652,7 @@ function MatchCentre({ matches, webSession }) {
   const watch = useWatchRoom(user, matchId);
   const view = watch.code
     ? { seq: watch.room?.seq ?? 0, paused: true }
-    : ownView;
+    : ownView?.replayOnly && page !== "Replay" ? null : ownView;
   const {
     history: currentHistory,
     status,
@@ -662,6 +662,7 @@ function MatchCentre({ matches, webSession }) {
   } = useFeed(
     matches.find((match) => match.id === matchId)?.seq ?? 0,
     (delivery) => {
+      if (watch.code) return;
       notifyLiveWicket(delivery, user?.id, !!view, (notification) => {
         setWicketAlert({ ...notification, userId: user.id });
       }).catch(() => {});
@@ -716,12 +717,18 @@ function MatchCentre({ matches, webSession }) {
     b?.source === "sportmonks" && feed?.broadcaster?.roundId === b.roundId
       ? feed.broadcaster
       : undefined;
+  const latestBall = currentHistory.at(-1);
   const replayPlayer =
-    b?.source === "sportmonks" && !view && providerStatus === "live" &&
-    feed?.player?.roundId === b.roundId
+    latestBall?.source === "sportmonks" && !watch.code &&
+    (!view || view.replayOnly) && providerStatus === "live" && feed?.player &&
+    feed.player.roundId === latestBall.roundId
       ? feed.player.url
       : undefined;
-  useEffect(() => save(prefix + "view", ownView), [ownView]);
+  useEffect(() => save(prefix + "view", ownView?.replayOnly ? null : ownView), [ownView]);
+  useEffect(() => {
+    if (ownView?.replayOnly && (page !== "Replay" || replayPlayer))
+      setView(null);
+  }, [page, replayPlayer, ownView?.replayOnly]);
   const needsReplay = apiMode && !!view?.seq && !b;
   useEffect(() => {
     if (!needsReplay) return;
@@ -756,8 +763,8 @@ function MatchCentre({ matches, webSession }) {
       watch.code ||
       !view ||
       view.paused ||
-      view.seq >= head ||
-      status !== "Connected"
+      view.seq >= Math.min(head, view.end ?? head) ||
+      (status !== "Connected" && !view.replayOnly)
     )
       return;
     const current = lookup(history, view.seq),
@@ -765,11 +772,13 @@ function MatchCentre({ matches, webSession }) {
     const delta =
       Date.parse(next?.recordedAt) - Date.parse(current?.recordedAt);
     const timer = setTimeout(
-      () => setView((v) => (v && !v.paused ? { ...v, seq: v.seq + 1 } : v)),
+      () => setView((v) =>
+        v?.seq === view.seq && !v.paused ? { ...v, seq: v.seq + 1 } : v,
+      ),
       Number.isFinite(delta) ? Math.max(100, delta) : TICK,
     );
     return () => clearTimeout(timer);
-  }, [view?.seq, view?.paused, head >= seq + 1, status, watch.code]);
+  }, [view?.seq, view?.paused, view?.end, head >= seq + 1, status, watch.code]);
   const live = () => {
     if (watch.code) watch.leave();
     const url = new URL(location.href);
@@ -791,18 +800,21 @@ function MatchCentre({ matches, webSession }) {
     setAnchor(n);
     setModal("explain");
   };
-  const seek = (n, { play = false } = {}) => {
+  const seek = (n, { play = false, replayOnly = false } = {}) => {
     if (watch.code) watch.seek(n);
-    else setView({ seq: n, paused: !play });
+    else setView({ seq: n, paused: !play, ...(replayOnly && { replayOnly, end: head }) });
     setFeedPause(null);
   };
   const startReplay = (n) => {
     seek(n);
     setModal("");
   };
-  const timelineRows = b
-    ? history.filter((ball) => ball.roundId === b.roundId)
-    : [];
+  const timelineRows = watch.code && !watch.room?.host
+    ? balls
+    : b
+      ? history.filter((ball) => ball.roundId === b.roundId &&
+          (!view?.end || ball.seq <= view.end))
+      : [];
   const lastInRound = timelineRows.at(-1)?.seq || head;
   const openPage = (name) => {
     const slug = nav.find(([label]) => label === name)?.[2] || "";
@@ -862,7 +874,12 @@ function MatchCentre({ matches, webSession }) {
         b.scoreAfter.wickets < 10 &&
         (!b.target || b.scoreAfter.runs < b.target)),
   };
-  const gate = <Gate live={live} />;
+  const gate = watch.code ? (
+    <section className="card empty">
+      <p>Only room messages up to the host’s delivery are visible.</p>
+      <button className="primary" onClick={() => setModal("room")}>Open room chat</button>
+    </section>
+  ) : <Gate live={live} />;
   const recovered =
     missed && !view
       ? apiMode
@@ -934,7 +951,7 @@ function MatchCentre({ matches, webSession }) {
                   : status}
               </span>
             </div>
-            {apiMode && (
+            {apiMode && !watch.code && (
               <div className="source-strip">
                 <nav aria-label="Match source">
                   {liveMetadata ? (
@@ -977,10 +994,10 @@ function MatchCentre({ matches, webSession }) {
             status === "Connected" &&
             b?.matchId === "demo"
           ) && <LiveFeedNotice feed={feed} />}
-        {fixturesPage && feed?.telecast && (
+        {fixturesPage && !watch.code && feed?.telecast && (
           <div className="notice"><TelecastLink url={feed.telecast.url} /></div>
         )}
-        {!fixturesPage && watch.code && (
+        {watch.code && (
           <div className="notice watching-room" role="status">
             <Users size={16} />
             {watch.room?.host
@@ -991,7 +1008,7 @@ function MatchCentre({ matches, webSession }) {
             <button onClick={() => setModal("room")}>Open room</button>
           </div>
         )}
-        {fixturesPage ? (
+        {fixturesPage && watch.code ? gate : fixturesPage ? (
           <FixturesPage liveMatch={liveMetadata} />
         ) : b ? (
           <>
@@ -1148,10 +1165,10 @@ function MatchCentre({ matches, webSession }) {
                       playerUrl={replayPlayer}
                       liveVideoStatus={
                         matchId === "live" && providerStatus === "live"
-                          ? "Live video is unavailable here. Watch a previous match below."
-                          : "No live video yet. Watch a previous match below."
+                          ? "Live video unavailable. This is a replay."
+                          : "No live yet. This is a replay."
                       }
-                      watchUrl={telecast || broadcaster?.url}
+                      watchUrl={watch.code ? undefined : telecast || broadcaster?.url}
                       watchLabel={telecast ? "Watch live on broadcaster" : broadcaster?.label ? "Open " + broadcaster.label : undefined}
                       live={live}
                       paused={view?.paused}
@@ -1181,8 +1198,8 @@ function MatchCentre({ matches, webSession }) {
                   <Broadcast
                     replay={page === "Replay"}
                     watchPage={page === "Fan chat"}
-                    telecast={telecast}
-                    broadcaster={broadcaster}
+                    telecast={watch.code ? undefined : telecast}
+                    broadcaster={watch.code ? undefined : broadcaster}
                     view={view}
                     head={watch.code ? lastInRound : head}
                     room={watch.room}
@@ -1251,7 +1268,7 @@ function MatchCentre({ matches, webSession }) {
       <nav className="mobilenav" aria-label="Mobile navigation">
         {navLinks(true)}
       </nav>
-      {wicketAlert && wicketAlert.userId === user?.id && (
+        {!watch.code && wicketAlert && wicketAlert.userId === user?.id && (
         <aside className="wicket-notice">
           <Bell size={18} aria-hidden="true" />
           <div role="status" aria-label="Wicket notification">

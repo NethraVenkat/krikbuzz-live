@@ -2822,6 +2822,18 @@ button svg {
   border-radius: 14px;
   background: #061c20;
 }
+.replay-video-note {
+  margin: 0;
+  color: #46625a;
+  font-size: 13px;
+}
+.broadcast-telecast .telecast-link,
+.watch-preview-caption .telecast-link,
+.replay-broadcaster .telecast-link {
+  min-height: 30px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
 .replay-broadcaster {
   display: flex;
   justify-content: flex-end;

@@ -490,6 +490,12 @@ export async function buildApp(settings, options = {}) {
               }
               liveHub.notify({ type: "leaderboard", seq: balls.at(-1).seq });
             },
+            async (id) => {
+              const result = await calendar.load();
+              return result.status === "available" && result.fixtures.some(
+                (fixture) => fixture.id === id && fixture.status === "Finished",
+              );
+            },
           )
           .then(async (balls) => {
             if (corrected && !balls.length)

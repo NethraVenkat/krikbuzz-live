@@ -271,7 +271,7 @@ export class SportmonksStore extends MatchStore {
       ? { roundId: b.roundId, innings: b.innings, over: b.over + 1 }
       : null;
   }
-  async sync(onCorrection, onDeliveries) {
+  async sync(onCorrection, onDeliveries, confirmedFinished) {
     if (Date.now() < (this.retryAfter || 0)) return [];
     const now = new Date();
     const lease = await this.db.collection("matches").findOneAndUpdate(
@@ -288,6 +288,24 @@ export class SportmonksStore extends MatchStore {
       if (balls.length) onDeliveries?.(balls);
       return balls;
     } catch (e) {
+      // A provider can close a fixture with incomplete ball history. Keep the
+      // verified prefix, void unsettled picks and allow discovery to continue.
+      if (
+        !this.configuredFixtureId &&
+        this.fixtureId &&
+        !e.feedReason &&
+        await confirmedFinished?.(this.fixtureId)
+      ) {
+        const current = await this.head();
+        if (current.fixtureId === this.fixtureId && current.seq === lease.seq) {
+          await this.finishFixture(current, {
+            sourceStatus: "stale",
+            fixtureClosed: true,
+            feedCheckedAt: new Date(),
+          });
+          return [];
+        }
+      }
       await this.db
         .collection("matches")
         .updateOne({ _id: this.matchId, pollUntil: lease.pollUntil }, [
@@ -386,7 +404,7 @@ export class SportmonksStore extends MatchStore {
     this.fixtureId = head.fixtureId;
     if (
       !this.fixtureId ||
-      (!this.configuredFixtureId && head.sourceStatus === "finished")
+      (!this.configuredFixtureId && (head.sourceStatus === "finished" || head.fixtureClosed))
     ) {
       if (Date.now() < (this.nextDiscovery || 0)) return [];
       this.nextDiscovery = Date.now() + 30000;
@@ -425,6 +443,7 @@ export class SportmonksStore extends MatchStore {
             fixtureOffset: head.seq,
             liveRound: (head.liveRound || (head.seq ? 1 : 0)) + 1,
             sourceStatus: "stale",
+            fixtureClosed: false,
           },
         },
         { returnDocument: "after" },

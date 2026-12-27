@@ -96,3 +96,31 @@ test("the service worker displays one notification across scorecard and push del
   assert.equal(shown[0].data.url, "https://example.test/?match=live");
   assert.equal(shown[0].data.delivery, "scorecard");
 });
+
+test("a closed scorecard opens one ball before a spoiler-free wicket", async () => {
+  const handlers = new Map();
+  const worker = await readFile(new URL("../public/push-worker.js", import.meta.url), "utf8");
+  let shown, opened, task;
+  runInNewContext(worker, {
+    URL,
+    self: {
+      location: { origin: "https://example.test" },
+      addEventListener: (name, listener) => handlers.set(name, listener),
+      registration: {
+        getNotifications: async () => [],
+        showNotification: async (title, options) => { shown = { title, ...options }; },
+      },
+      clients: {
+        matchAll: async () => [],
+        openWindow: async (url) => { opened = url; },
+      },
+    },
+  });
+  const waitUntil = (promise) => { task = promise; };
+  handlers.get("push")({ data: { json: () => wicketNotification(wicket, true) }, waitUntil });
+  await task;
+  assert.doesNotMatch(shown.title + shown.body, /wicket|53\/3|7\.4/i);
+  handlers.get("notificationclick")({ notification: { ...shown, close() {} }, waitUntil });
+  await task;
+  assert.equal(opened, "https://example.test/?match=live&at=41");
+});

@@ -123,7 +123,7 @@ export default function SignInGate({ children }) {
         let config = read(configKey, null);
         if (navigator.onLine || !config) {
           config = await api("auth/config", { signal: request.signal });
-          if (config.required) save(configKey, config);
+          save(configKey, config);
         }
         if (request.signal.aborted) return;
         if (!config.required) {
