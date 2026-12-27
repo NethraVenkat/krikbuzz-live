@@ -25,7 +25,16 @@ import {
   CircleHelp,
   History,
 } from "lucide-react";
-import { clubs, overs, short, read, save, TICK } from "./match.js";
+import {
+  batters,
+  bowlingFigures,
+  clubs,
+  overs,
+  short,
+  read,
+  save,
+  TICK,
+} from "./match.js";
 import {
   useFeed,
   viewedHistory,
@@ -160,7 +169,7 @@ function Broadcast({
       <p>
         {view
           ? "Your score follows your viewing position."
-          : "Match the score to the ball you see on your stream."}
+          : "Sync the score to your stream. See each ball when you see it on screen."}
       </p>
       {room ? (
         <div className="bcontrols">
@@ -222,6 +231,8 @@ function Hero({ b, view, group, firstInnings, providerStatus }) {
   const team = clubs[b.team],
     s = b.scoreAfter;
   const recent = group.filter((x) => x.over === b.over);
+  const batting = batters(group);
+  const bowling = bowlingFigures(group).get(b.bowler);
   const done =
     s.legalBalls >= 120 ||
     s.wickets === 10 ||
@@ -325,13 +336,32 @@ function Hero({ b, view, group, firstInnings, providerStatus }) {
       </div>
       {!(done || final) && (
         <div className="players">
-          <span>
-            <b>At the crease</b>{" "}
-            {b.atCrease.filter(Boolean).join(" & ") || "Awaiting batter"}
-          </span>
-          <span>
+          <div>
+            <b>At the crease</b>
+            {b.atCrease.filter(Boolean).map((name) => {
+              const player = batting.find((p) => p.name === name);
+              return (
+                <span key={name}>
+                  {name}{" "}
+                  {player && (
+                    <strong>
+                      {player.runs} ({player.balls})
+                    </strong>
+                  )}
+                </span>
+              );
+            })}
+            {!b.atCrease.some(Boolean) && <span>Awaiting batter</span>}
+          </div>
+          <div>
             <b>Bowler</b> {b.bowler}
-          </span>
+            {bowling && (
+              <strong>
+                {overs(bowling.legal)}-{bowling.maidens}-{bowling.runs}-
+                {bowling.wickets}
+              </strong>
+            )}
+          </div>
         </div>
       )}
     </section>
@@ -379,46 +409,53 @@ function Feed({ rows, explain, paused, toggle }) {
           {paused ? <Play size={15} /> : <Pause size={15} />}
         </button>
       </div>
-      {filtered.slice(0, count).map((b) => (
-        <article
-          className={"delivery" + (b.wicket ? " wicket-delivery" : "")}
-          key={b.seq}
-        >
-          <span className="ballnumber">{b.label}</span>
-          <Chip b={b} />
-          <div>
-            <strong>
-              {short(b.bowler)} to {short(b.striker)}
-            </strong>
-            {b.commentarySource === "gemini" && (
-              <span
-                className="commentary-mark"
-                title="Gemini commentary"
-                aria-label="Gemini commentary"
-              >
-                <Sparkles size={12} aria-hidden="true" />
-              </span>
-            )}
-            <p>{b.commentary || "Commentary pending."}</p>
-          </div>
-          <button
-            className="ballask"
-            aria-label={"Explain delivery " + b.label}
-            title="Explain this ball"
-            onClick={() => explain(b.seq)}
+      <div
+        className="delivery-list"
+        tabIndex={0}
+        aria-label="Ball commentary"
+        role="region"
+      >
+        {filtered.slice(0, count).map((b) => (
+          <article
+            className={"delivery" + (b.wicket ? " wicket-delivery" : "")}
+            key={b.seq}
           >
-            <CircleHelp size={16} />
+            <span className="ballnumber">{b.label}</span>
+            <Chip b={b} />
+            <div>
+              <strong>
+                {short(b.bowler)} to {short(b.striker)}
+              </strong>
+              {b.commentarySource === "gemini" && (
+                <span
+                  className="commentary-mark"
+                  title="Gemini commentary"
+                  aria-label="Gemini commentary"
+                >
+                  <Sparkles size={12} aria-hidden="true" />
+                </span>
+              )}
+              <p>{b.commentary || "Commentary pending."}</p>
+            </div>
+            <button
+              className="ballask"
+              aria-label={"Explain delivery " + b.label}
+              title="Explain this ball"
+              onClick={() => explain(b.seq)}
+            >
+              <CircleHelp size={16} />
+            </button>
+          </article>
+        ))}
+        {!filtered.length && (
+          <p className="empty">No matching deliveries in this innings.</p>
+        )}
+        {filtered.length > count && (
+          <button className="more" onClick={() => setCount(count + 6)}>
+            Earlier deliveries <ChevronDown size={16} />
           </button>
-        </article>
-      ))}
-      {!filtered.length && (
-        <p className="empty">No matching deliveries in this innings.</p>
-      )}
-      {filtered.length > count && (
-        <button className="more" onClick={() => setCount(count + 6)}>
-          Earlier deliveries <ChevronDown size={16} />
-        </button>
-      )}
+        )}
+      </div>
     </section>
   );
 }
@@ -799,11 +836,7 @@ function MatchCentre({ matches, webSession }) {
               aria-label={user ? "Account for " + user.name : "Sign in"}
               onClick={() => setModal(user ? "account" : "auth")}
             >
-              {user ? (
-                (user.name ?? "F")[0].toUpperCase()
-              ) : (
-                <UserRound size={19} />
-              )}
+              <UserRound size={22} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -942,6 +975,7 @@ function MatchCentre({ matches, webSession }) {
             <div
               className={
                 "layout" +
+                (page === "Match centre" ? " centre-layout" : "") +
                 (page === "Predictions" && !view ? " picks-layout" : "")
               }
             >

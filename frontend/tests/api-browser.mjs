@@ -245,7 +245,7 @@ try {
   await page.getByRole("button", { name: "Replay over", exact: true }).click();
   await page.getByRole("button", { name: "Go live", exact: true }).click();
   for (const width of [
-    320, 360, 390, 430, 768, 820, 841, 920, 1024, 1151, 1280, 1440,
+    320, 360, 390, 430, 768, 820, 841, 920, 1024, 1151, 1280, 1281, 1440, 1586,
   ]) {
     await page.setViewportSize({ width, height: 850 });
     const nav = page.getByRole("navigation", {
@@ -271,6 +271,19 @@ try {
         "Fan chat": ".chat",
       };
       await page.locator(content[name]).first().waitFor();
+      if (name === "Match centre" && width > 840) {
+        const bounds = await page.evaluate(() => {
+          const bottom = (selector) =>
+            document.querySelector(selector).getBoundingClientRect().bottom;
+          return [
+            bottom(".feed"),
+            bottom(".prediction"),
+            bottom(".delivery:nth-child(5)"),
+          ];
+        });
+        assert.ok(Math.abs(bounds[0] - bounds[1]) < 1, "Panels should align");
+        assert.ok(bounds[2] <= bounds[0], "Five deliveries should fit");
+      }
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth - innerWidth,
@@ -281,7 +294,7 @@ try {
     }
   }
   console.log(
-    "API adapter passed: socket replay, delayed Ask, voice review, bearer authorization, moderation feedback, fixtures, replay controls, and all five pages at twelve viewport widths.",
+    "API adapter passed: socket replay, delayed Ask, voice review, bearer authorization, moderation feedback, fixtures, replay controls, and all five pages at fourteen viewport widths.",
   );
 } finally {
   await browser.close();

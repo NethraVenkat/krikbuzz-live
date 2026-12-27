@@ -166,6 +166,30 @@ export function batters(balls) {
   }
   return [...result.values()];
 }
+export function bowlingFigures(balls) {
+  const bowlers = new Map();
+  const oversByBowler = new Map();
+  for (const ball of balls) {
+    const stats = bowlers.get(ball.bowler) ?? {
+      legal: 0,
+      runs: 0,
+      wickets: 0,
+      maidens: 0,
+    };
+    const key = ball.bowler + ":" + ball.over;
+    const over = oversByBowler.get(key) ?? { legal: 0, runs: 0 };
+    const runs = ball.token === "Ex" ? 0 : ball.totalRuns;
+    stats.legal += Number(ball.legal);
+    stats.runs += runs;
+    stats.wickets += Number(ball.wicket);
+    over.legal += Number(ball.legal);
+    over.runs += runs;
+    if (ball.legal && over.legal === 6 && over.runs === 0) stats.maidens++;
+    bowlers.set(ball.bowler, stats);
+    oversByBowler.set(key, over);
+  }
+  return bowlers;
+}
 export function askAt(question, balls) {
   const b = balls.at(-1);
   if (!b) return "No deliveries are available yet.";

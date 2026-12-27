@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   batters,
+  bowlingFigures,
   ballAt,
   bucket,
   buckets,
@@ -401,14 +402,7 @@ export function Scorecard({ balls }) {
   const innings = choice ?? last.innings;
   const group = balls.filter((b) => b.innings === innings),
     b = group.at(-1);
-  const bowling = new Map();
-  for (const x of group) {
-    const v = bowling.get(x.bowler) ?? { legal: 0, runs: 0, wickets: 0 };
-    v.legal += Number(x.legal);
-    v.runs += x.totalRuns;
-    v.wickets += Number(x.wicket);
-    bowling.set(x.bowler, v);
-  }
+  const bowling = bowlingFigures(group);
   return (
     <div className="scorecard">
       <div className="seg">
@@ -462,7 +456,7 @@ export function Scorecard({ balls }) {
           <table>
             <thead>
               <tr>
-                {["Bowler", "O", "R", "W"].map((x) => (
+                {["Bowler", "O", "M", "R", "W"].map((x) => (
                   <th key={x}>{x}</th>
                 ))}
               </tr>
@@ -472,6 +466,7 @@ export function Scorecard({ balls }) {
                 <tr key={name}>
                   <td>{name}</td>
                   <td>{overs(v.legal)}</td>
+                  <td>{v.maidens}</td>
                   <td>{v.runs}</td>
                   <td>{v.wickets}</td>
                 </tr>
@@ -653,20 +648,22 @@ export function Predict({
               </button>
             ))}
           </div>
-          <button
-            className="picksubmit"
-            disabled={!!existing || !choice || busy || !online}
-            onClick={submit}
-          >
-            {existing
-              ? "Prediction submitted"
-              : !online
-                ? "Offline"
-                : busy
-                  ? "Submitting…"
-                  : "Submit prediction"}{" "}
-            {existing ? <Check size={15} /> : <ArrowRight size={15} />}
-          </button>
+          {(large || choice || existing || !online) && (
+            <button
+              className="picksubmit"
+              disabled={!!existing || !choice || busy || !online}
+              onClick={submit}
+            >
+              {existing
+                ? "Prediction submitted"
+                : !online
+                  ? "Offline"
+                  : busy
+                    ? "Submitting…"
+                    : "Submit prediction"}{" "}
+              {existing ? <Check size={15} /> : <ArrowRight size={15} />}
+            </button>
+          )}
         </>
       )}
       {error && <p role="alert">{error}</p>}

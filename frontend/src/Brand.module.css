@@ -24,3 +24,19 @@
   margin-left: 4px;
   color: #c4f578;
 }
+@media (min-width: 1151px) {
+  .brand {
+    gap: 16px;
+    font-size: clamp(26px, 1.85vw, 29px);
+  }
+  .brand img {
+    width: 44px;
+    height: 40px;
+    border-radius: 11px;
+  }
+}
+@media (max-width: 350px) {
+  .brand {
+    font-size: 22px;
+  }
+}
