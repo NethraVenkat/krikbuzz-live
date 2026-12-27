@@ -72,6 +72,25 @@ export async function registerWicketAlerts(
       throw fail(400, "This browser’s push service is unsupported.");
   };
   const alerts = "/api/matches/:id/wicket-alerts";
+  const tests = new Map();
+  const sendPush = (row, notification) => webPush.sendNotification(
+    { endpoint: row.endpoint, keys: row.keys },
+    JSON.stringify(notification),
+    {
+      vapidDetails: {
+        subject,
+        publicKey: keys.publicKey,
+        privateKey: keys.privateKey,
+      },
+      TTL: 120,
+      urgency: "high",
+      timeout: 5000,
+    },
+  );
+  app.addHook("onClose", () => {
+    for (const timer of tests.values()) clearTimeout(timer);
+    tests.clear();
+  });
   app.get("/api/wicket-alerts/key", async () => ({
     publicKey: keys.publicKey,
   }));
@@ -123,6 +142,44 @@ export async function registerWicketAlerts(
     },
   );
   app.post(
+    alerts + "/test",
+    {
+      preHandler: fan,
+      config: { rateLimit: { max: 3, timeWindow: "1 minute" } },
+      schema: { body: shape({ endpoint: endpointSchema }) },
+    },
+    async (req, reply) => {
+      verifyEndpoint(req.body.endpoint);
+      const id = subscriptionId(req);
+      const active = { _id: id, expiresAt: { $gt: new Date() } };
+      const row = await subs.findOne(active);
+      if (!row) throw fail(409, "Enable alerts on this device before testing.");
+      const marker = await store.db.collection("balls").findOne(
+        { matchId: row.match, roundId: row.round, wicket: true, seq: { $gt: 1 } },
+        { sort: { seq: -1 } },
+      );
+      if (!marker) throw fail(409, "This match needs a recorded wicket before you can test the replay link.");
+      if (tests.has(id)) throw fail(409, "A test alert is already scheduled.");
+      const timer = setTimeout(async () => {
+        try {
+          const current = await subs.findOne({ ...active, expiresAt: { $gt: new Date() } });
+          if (!current) return;
+          await sendPush(current, {
+            ...wicketNotification(marker, true),
+            title: "Test alert",
+            tag: `wicket-test-${marker.matchId}-${marker.seq}`,
+          });
+        } catch (error) {
+          app.log.warn({ upstreamStatus: error.statusCode }, "Test Web Push failed");
+        } finally {
+          tests.delete(id);
+        }
+      }, 10000);
+      tests.set(id, timer);
+      return reply.code(202).send({ delaySeconds: 10 });
+    },
+  );
+  app.post(
     alerts + "/stop",
     {
       preHandler: fan,
@@ -130,7 +187,10 @@ export async function registerWicketAlerts(
     },
     async (req) => {
       verifyEndpoint(req.body.endpoint);
-      await subs.deleteOne({ _id: subscriptionId(req) });
+      const id = subscriptionId(req);
+      clearTimeout(tests.get(id));
+      tests.delete(id);
+      await subs.deleteOne({ _id: id });
       return { subscribed: false };
     },
   );
@@ -150,20 +210,7 @@ export async function registerWicketAlerts(
       .batchSize(25);
     const send = async (row) => {
       try {
-        await webPush.sendNotification(
-          { endpoint: row.endpoint, keys: row.keys },
-          JSON.stringify(wicketNotification(ball, row.spoilerFree)),
-          {
-            vapidDetails: {
-              subject,
-              publicKey: keys.publicKey,
-              privateKey: keys.privateKey,
-            },
-            TTL: 120,
-            urgency: "high",
-            timeout: 5000,
-          },
-        );
+        await sendPush(row, wicketNotification(ball, row.spoilerFree));
         accepted++;
       } catch (error) {
         if ([404, 410].includes(error.statusCode)) {

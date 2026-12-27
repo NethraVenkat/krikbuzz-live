@@ -437,10 +437,13 @@ export async function buildApp(settings, options = {}) {
     async function advance(force) {
       const result = await store.advance(force);
       if (result) {
-        hub.notify(result.ball);
-        queueWicket(result.ball);
+        // Mark the durable commit boundary for realtime latency measurement.
+        // The stored recordedAt remains the source timestamp used by replay.
+        const ball = { ...result.ball, committedAt: new Date().toISOString() };
+        hub.notify(ball);
+        queueWicket(ball);
         if (result.settled)
-          hub.notify({ type: "leaderboard", seq: result.ball.seq });
+          hub.notify({ type: "leaderboard", seq: ball.seq });
       }
       return result?.ball;
     }
@@ -485,8 +488,14 @@ export async function buildApp(settings, options = {}) {
             },
             (balls) => {
               for (const ball of balls) {
-                liveHub.notify(ball);
-                queueWicket(ball);
+                // Notify only after SportmonksStore has durably committed this
+                // delivery batch; keep the database event unchanged for replay.
+                const committed = {
+                  ...ball,
+                  committedAt: new Date().toISOString(),
+                };
+                liveHub.notify(committed);
+                queueWicket(committed);
               }
               liveHub.notify({ type: "leaderboard", seq: balls.at(-1).seq });
             },

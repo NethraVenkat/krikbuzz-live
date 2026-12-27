@@ -752,6 +752,24 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
     "serviceWorker" in navigator &&
     "PushManager" in window &&
     import.meta.env.PROD;
+  async function testAlert() {
+    setBusy(true);
+    setFeedback("");
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const subscription = await registration?.pushManager.getSubscription();
+      if (!subscription || Notification.permission !== "granted")
+        throw Error("Enable alerts on this device before testing.");
+      const { delaySeconds } = await api(alertsPath + "/test", {
+        body: { endpoint: subscription.endpoint },
+      });
+      setFeedback(`Close this tab now. A test alert will be sent in ${delaySeconds} seconds.`);
+    } catch (error) {
+      setFeedback(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function update(subscribe) {
     setBusy(true);
     setFeedback("");
@@ -835,6 +853,9 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
               onClick={() => update(false)}
             >
               Stop alerts
+            </button>
+            <button className="fan-action" disabled={busy} onClick={testAlert}>
+              Test closed-app alert
             </button>
           </div>
           {archived && (

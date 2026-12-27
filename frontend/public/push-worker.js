@@ -6,7 +6,9 @@ async function showWicketAlert(data, delivery) {
     typeof data?.title !== "string" ||
     typeof data.body !== "string" ||
     typeof data.url !== "string" ||
-    !/^wicket-(live|demo)-\d+$/.test(data.tag)
+    !(delivery === "web-push"
+      ? /^wicket-(?:test-)?(live|demo)-\d+$/
+      : /^wicket-(live|demo)-\d+$/).test(data.tag)
   )
     return;
   const url = new URL(data.url || "/", self.location.origin);

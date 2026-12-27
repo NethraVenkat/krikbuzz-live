@@ -641,11 +641,13 @@ function MatchCentre({ matches, webSession }) {
     [feedPause, setFeedPause] = useState(null),
     [wicketAlert, setWicketAlert] = useState(null);
   const [localUser, setUser] = useState(() =>
-      apiMode ? null : read(prefix + "user", null),
+      apiMode ? (!navigator.onLine ? read("krikbuzz.local-profile", null) : null) : read(prefix + "user", null),
     ),
     [syncRows, setSyncRows] = useState([]),
     [authError, setAuthError] = useState(""),
-    [restoredReplay, setRestoredReplay] = useState([]),
+    [restoredReplay, setRestoredReplay] = useState(() =>
+      apiMode ? read(prefix + "restored-replay", []) : [],
+    ),
     [replayError, setReplayError] = useState("");
   const user = webSession?.user ?? localUser;
   const matchId = prefix === "krikbuzz.api.live." ? "live" : "demo";
@@ -682,7 +684,7 @@ function MatchCentre({ matches, webSession }) {
     [restoredReplay, currentHistory],
   );
   const hasConnected = useRef(false);
-  const lastOnline = useRef(null),
+  const lastOnline = useRef(apiMode ? head || null : null),
     [missed, setMissed] = useState(null);
   useEffect(() => {
     if (status === "Connected") hasConnected.current = true;
@@ -736,7 +738,10 @@ function MatchCentre({ matches, webSession }) {
     setReplayError("");
     api("matches/demo/replay?at=" + seq, { signal: request.signal })
       .then((data) => {
-        if (!request.signal.aborted) setRestoredReplay(data.balls);
+        if (!request.signal.aborted) {
+          setRestoredReplay(data.balls);
+          save(prefix + "restored-replay", data.balls);
+        }
       })
       .catch((e) => {
         if (!request.signal.aborted) setReplayError(e.message);
@@ -746,16 +751,26 @@ function MatchCentre({ matches, webSession }) {
   useEffect(() => {
     if (!apiMode || webSession) return;
     let active = true;
-    const sessionExpired = () => setUser(null);
+    const sessionExpired = () => {
+      save("krikbuzz.local-profile", null);
+      setUser(null);
+    };
     window.addEventListener("krikbuzz-session-expired", sessionExpired);
-    refreshSession()
-      .then((d) => {
-        if (active && d) setUser(d.user);
-      })
-      .catch(() => {});
+    const restore = () => {
+      if (!navigator.onLine) return;
+      refreshSession().then((d) => {
+        if (active && d) {
+          save("krikbuzz.local-profile", d.user);
+          setUser(d.user);
+        }
+      }).catch(() => {});
+    };
+    window.addEventListener("online", restore);
+    restore();
     return () => {
       active = false;
       window.removeEventListener("krikbuzz-session-expired", sessionExpired);
+      window.removeEventListener("online", restore);
     };
   }, [!!webSession]);
   useEffect(() => {
@@ -1362,7 +1377,7 @@ function MatchCentre({ matches, webSession }) {
             <Auth
               done={(u) => {
                 setUser(u);
-                if (!apiMode) save(prefix + "user", u);
+                save(apiMode ? "krikbuzz.local-profile" : prefix + "user", u);
                 setModal(watch.code ? "room" : "");
               }}
             />
@@ -1382,6 +1397,7 @@ function MatchCentre({ matches, webSession }) {
                     if (apiMode) await api("auth/logout", { body: {} });
                     setToken("");
                     setUser(null);
+                    save("krikbuzz.local-profile", null);
                     save(prefix + "user", null);
                     setModal("");
                   } catch (e) {

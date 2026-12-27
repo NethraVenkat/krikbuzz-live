@@ -302,7 +302,7 @@ export function Ask({ balls }) {
     }
   }
   async function ask(question) {
-    if (!question.trim() || busy) return;
+    if (!question.trim() || busy || recognition.current || !b) return;
     setQ(question);
     setBusy(true);
     const label =
@@ -342,7 +342,7 @@ export function Ask({ balls }) {
           "Who is the top scorer?",
           apiMode ? "How many extras?" : "How many runs in the last over?",
         ].map((x) => (
-          <button disabled={busy} key={x} onClick={() => ask(x)}>
+          <button disabled={busy || listening} key={x} onClick={() => ask(x)}>
             {x}
             <ChevronRight size={15} />
           </button>
@@ -386,6 +386,7 @@ export function Ask({ balls }) {
         </button>
       </form>
       {listening && <p role="status">Listening for your question…</p>}
+      {!SpeechRecognition && <p className="muted">Voice input is unavailable in this browser. You can type your question.</p>}
       {voiceError && <p role="status">{voiceError}</p>}
       {busy && <p role="status">Checking the match…</p>}
       {answer && (

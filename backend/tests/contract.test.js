@@ -243,6 +243,13 @@ test("wicket notification keys survive app restart and subscriptions require sig
     (await req("POST", base + "wicket-alerts", subscription, admin)).statusCode,
     200,
   );
+  const testPayload = { endpoint: subscription.endpoint };
+  assert.equal((await req("POST", base + "wicket-alerts/test", testPayload)).statusCode, 401);
+  assert.equal((await req("POST", base + "wicket-alerts/test", testPayload, access)).statusCode, 409);
+  const scheduled = await req("POST", base + "wicket-alerts/test", testPayload, admin);
+  assert.equal(scheduled.statusCode, 202, scheduled.body);
+  assert.equal(scheduled.json().delaySeconds, 10);
+  assert.equal((await req("POST", base + "wicket-alerts/test", testPayload, admin)).statusCode, 429);
   await app.close();
   await open();
   assert.deepEqual((await req("GET", "wicket-alerts/key")).json(), first);
@@ -363,6 +370,8 @@ test("an opted-in socket acknowledges the end of ordered replay before live ball
     )
       await delay(15);
     assert.equal(delivered.at(-1).seq, ball.seq);
+    assert.ok(Number.isFinite(Date.parse(delivered.at(-1).committedAt)));
+    assert.ok(delivered.at(-1).fanoutAt >= Date.parse(delivered.at(-1).committedAt));
   } finally {
     ws.terminate();
   }

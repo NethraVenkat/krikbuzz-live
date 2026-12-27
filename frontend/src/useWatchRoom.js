@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiMode } from "./transport.js";
+import { read, save } from "./match.js";
 
 function inviteCode() {
   const value = new URLSearchParams(location.hash.slice(1)).get("room");
@@ -12,7 +13,11 @@ export function useWatchRoom(user, matchId) {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const seeks = useRef(Promise.resolve());
-  const room = snapshot?.room?.code === code && user ? snapshot.room : null;
+  const key = code && user?.id ? `krikbuzz.room.${user.id}.${code}` : null;
+  const saved = key && !navigator.onLine ? read(key, null) : null;
+  const current = snapshot?.room?.code === code && user ? snapshot.room : saved;
+  const room = current?.match === matchId && Date.parse(current.expiresAt) > Date.now()
+    ? current : null;
   const url = code ? "watch-rooms/" + code : null;
   const apply = useCallback((next) => {
     setSnapshot((previous) => {
@@ -21,9 +26,15 @@ export function useWatchRoom(user, matchId) {
         previous.room.revision > next.room.revision
       )
         return previous;
-      return { ...next, messages: next.messages ?? [] };
+      return {
+        ...next,
+        messages: next.messages ?? (previous?.room.code === next.room.code ? previous.messages : []),
+      };
     });
   }, []);
+  useEffect(() => {
+    if (key && snapshot?.room?.code === code) save(key, snapshot.room);
+  }, [key, code, snapshot]);
   useEffect(() => {
     if (!user || !url) return;
     let timer;
@@ -48,10 +59,17 @@ export function useWatchRoom(user, matchId) {
         if (!request.signal.aborted) timer = setTimeout(poll, 1200);
       }
     };
+    const resume = () => {
+      if (!document.hidden && navigator.onLine) setRetry((n) => n + 1);
+    };
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
     poll();
     return () => {
       request.abort();
       clearTimeout(timer);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [url, user?.id, matchId, apply, retry]);
 
@@ -65,7 +83,9 @@ export function useWatchRoom(user, matchId) {
     code,
     room,
     error,
-    messages: room ? snapshot.messages.filter((m) => m.seq <= room.seq) : [],
+    messages: room && snapshot?.room?.code === code
+      ? snapshot.messages.filter((m) => m.seq <= room.seq)
+      : [],
     async create(seq) {
       const data = await api("watch-rooms", { body: { match: matchId, seq } });
       apply(data);
@@ -90,6 +110,7 @@ export function useWatchRoom(user, matchId) {
         .catch((e) => setError(e.message));
     },
     leave() {
+      if (key) save(key, null);
       setLocation(null);
       setSnapshot(null);
       setError("");

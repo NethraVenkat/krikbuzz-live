@@ -101,7 +101,7 @@ At larger audiences the main bottleneck is holding and serving connections on on
 
 1. Sign in on two devices. On the host, sync to a delivery, pause, and start a watch room. Open the invite on the guest, send a room message, then rewind on the host. Confirm both scores agree and the later message disappears on the guest.
 2. After viewing a scorecard online, disconnect the guest, reload, and confirm the score persists. Reconnect after several deliveries and open the catch-up recap.
-3. Enable spoiler-safe wicket alerts on a browser with notifications permitted. Close the scorecard, wait for a wicket, then open the notification. Confirm the scorecard opens just before the dismissal.
+3. Enable spoiler-safe wicket alerts on a browser with notifications permitted. Select **Test closed-app alert** and close the scorecard. After ten seconds the server sends a test alert linked to an earlier wicket in that match. Open the notification and check that the scorecard resumes immediately before the dismissal.
 4. Open Ask while paused at a delivery. Dictate a question, edit the transcript, and submit it. The answer shows the innings and overs used. The text input is available when speech recognition is unavailable.
 - The reconnect recap groups missed deliveries by innings. Each highlight opens a replay. The question mark beside a delivery explains the scoring and chase from the recorded ball.
 - The match calendar lists recent results and upcoming T20s covered by Sportmonks. Completed fixtures can be opened as scorecards.
