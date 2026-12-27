@@ -256,65 +256,89 @@ main,
     url("/stadium.jpg") center / cover;
 }
 .signin-layout {
-  width: min(100%, 1060px);
+  width: min(100%, 74.2vw, 1176px);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 41%);
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 42.5%);
   align-items: center;
-  gap: clamp(24px, 7vw, 96px);
+  gap: clamp(24px, 6vw, 96px);
 }
 .signin-intro {
   display: grid;
-  gap: 16px;
+  gap: clamp(14px, 1.6vw, 25px);
   color: #fff;
   text-shadow: 0 2px 16px #071b18b3;
 }
 .signin-brand {
   display: grid;
   justify-items: start;
-  gap: 14px;
+  gap: clamp(15px, 1.9vw, 30px);
 }
 .signin-brand img {
-  border: 1px solid #d3f68f66;
+  width: clamp(44px, 3.5vw, 56px);
+  height: auto;
+  border: 1px solid #c6f66aac;
   border-radius: 13px;
 }
 .signin-brand h1 {
-  font-size: clamp(40px, 7vw, 98px);
+  font-size: clamp(40px, 6.25vw, 99px);
   line-height: 0.94;
+  letter-spacing: 0.022em;
+  text-transform: uppercase;
+  transform: skewX(-11deg) scaleX(0.96);
+  transform-origin: left center;
+  white-space: nowrap;
 }
 .signin-brand h1 span {
-  color: var(--accent);
+  color: #cbf978;
 }
 .signin-intro p {
-  max-width: 38ch;
-  color: #e2eee7;
-  font-size: clamp(15px, 1.5vw, 18px);
-  border-inline-start: 2px solid var(--accent);
-  padding-inline-start: 14px;
+  max-width: 36ch;
+  color: #fff;
+  font-size: clamp(16px, 1.45vw, 23px);
+  line-height: 1.34;
+  border-inline-start: 3px solid #d0fa78;
+  padding-inline-start: 16px;
 }
 .signin-card {
   min-width: 0;
-  padding: clamp(26px, 3.5vw, 42px);
+  padding: clamp(26px, 2.75vw, 44px);
   display: grid;
   justify-items: start;
-  gap: 17px;
+  gap: clamp(16px, 1.45vw, 23px);
+  font-size: clamp(15px, 1.33vw, 21px);
   color: #f4f9f5;
-  background: linear-gradient(155deg, #193a35f5, #0b211fed 70%);
-  border: 1px solid #739f892e;
+  background:
+    radial-gradient(ellipse at 50% 0%, #9bff7033, transparent 25%),
+    linear-gradient(160deg, #093d36e8, #062621f2 65%);
+  backdrop-filter: blur(15px);
+  border: 1px solid #739f895c;
+  border-top: 2px solid #d0fa78;
   border-radius: 22px;
   box-shadow:
     0 24px 64px #0716129c,
-    inset 0 1px #c7ee856b;
+    0 -9px 26px -18px #caff6f,
+    inset 0 9px 18px -13px #d7ff85;
 }
 .signin-card p {
   color: #bdd0c8;
 }
 .signin-card h2 {
-  font: 800 clamp(36px, 4vw, 55px)/0.98 var(--display);
-  letter-spacing: -0.018em;
+  font:
+    700 clamp(36px, 3.55vw, 56px)/1.08 "Instrument Sans",
+    sans-serif;
+  letter-spacing: -0.045em;
+  -webkit-text-stroke: 0.5px;
+  margin-bottom: 4px;
 }
 .signin-card :is(input, button):focus-visible {
   outline-color: var(--accent);
   outline-width: 2px;
+}
+@media (max-width: 1100px) {
+  .signin-layout {
+    width: min(100%, 900px);
+    gap: 5vw;
+  }
 }
 @media (max-width: 720px) {
   .signin-layout {
@@ -328,6 +352,10 @@ main,
   }
   .signin-intro p {
     padding-inline-start: 9px;
+    font-size: 15px;
+  }
+  .signin-brand h1 {
+    font-size: clamp(30px, 9.5vw, 46px);
   }
   .signin-brand {
     display: flex;
@@ -344,20 +372,27 @@ main,
     gap: 14px;
     border-radius: 16px;
   }
+  .signin-card h2 {
+    font-size: 34px;
+  }
 }
 .signin-provider {
   width: 100%;
-  min-height: 46px;
+  min-height: clamp(46px, 3.45vw, 55px);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 0.9em;
   padding: 8px 12px;
   border: 1px solid #b3c1b9;
   border-radius: 9px;
   color: #1b302c;
   background: #fff;
   font-weight: 700;
+}
+.signin-provider svg {
+  width: 1.35em;
+  height: 1.35em;
 }
 .signin-provider:hover:not(:disabled) {
   background: #edf3ee;
@@ -382,12 +417,12 @@ main,
   margin: 0;
   padding: 0;
   border: 0;
-  gap: 12px;
+  gap: clamp(12px, 1.18vw, 19px);
 }
 .signin-form label {
   display: grid;
   gap: 5px;
-  font-size: 13px;
+  font-size: inherit;
   font-weight: 700;
 }
 .signin-password {
@@ -398,10 +433,10 @@ main,
 }
 .signin-form input {
   width: 100%;
-  min-height: 45px;
+  min-height: clamp(46px, 3.4vw, 54px);
   color: #f4f9f5;
-  background: #0b2522;
-  border: 1px solid #668277;
+  background: #042621b3;
+  border: 1px solid #8daea4;
   border-radius: 9px;
   padding: 7px 11px;
   font-size: 16px;
@@ -410,42 +445,58 @@ main,
   display: block;
   position: relative;
 }
-.signin-input svg {
+.signin-input > svg {
   position: absolute;
-  inset-inline-start: 12px;
+  inset-inline-start: 15px;
   top: 50%;
   translate: 0 -50%;
-  color: #a4bfb4;
+  color: #f4fff8;
   pointer-events: none;
 }
 .signin-input input {
-  padding-inline-start: 38px;
+  padding-inline-start: 47px;
 }
 .signin-password .signin-input {
   grid-column: 1 / -1;
+}
+.signin-password input {
+  padding-inline-end: 48px;
+}
+.password-toggle {
+  position: absolute;
+  inset: 0 2px 0 auto;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+}
+.password-toggle:hover {
+  color: #d0fa78;
 }
 .signin-card .signin-divider {
   width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  font-size: 0.88em;
+  color: #fff;
+  font-weight: 600;
 }
 .signin-divider::before,
 .signin-divider::after {
   content: "";
   height: 1px;
   flex: 1;
-  background: #45675e;
+  background: #77988e;
 }
 .signin-submit {
   position: relative;
   border-radius: 9px;
-  min-height: 46px;
-  margin-top: 2px;
+  min-height: clamp(48px, 3.6vw, 57px);
+  margin-top: 4px;
   padding: 8px 34px;
   font-weight: 700;
-  background: var(--accent);
+  background: #cff877;
   color: #132f23;
 }
 .signin-submit:hover:not(:disabled) {
@@ -454,33 +505,32 @@ main,
 }
 .signin-submit svg {
   position: absolute;
-  inset-inline-end: 13px;
+  inset-inline-end: 17px;
   top: 50%;
   translate: 0 -50%;
 }
 .signin-links {
   width: 100%;
-  border-top: 1px solid #45675e;
-  padding-top: 13px;
 }
 .signin-links button {
   width: 100%;
-  min-height: 44px;
+  min-height: clamp(48px, 3.6vw, 57px);
   padding: 7px 12px;
   color: #e7f6eb;
-  border: 1px solid #668277;
+  border: 1px solid #f4fff8;
   border-radius: 9px;
-  font-size: 14px;
+  font-size: inherit;
   font-weight: 700;
 }
 .signin-links button:hover:not(:disabled) {
   background: #f0fff211;
 }
-.signin-password button {
-  color: #d8f4ad;
+.signin-password > button {
+  color: #d0fa78;
   text-decoration: underline;
   text-underline-offset: 3px;
-  font-size: 13px;
+  font-size: 0.88em;
+  font-weight: 600;
   min-height: 30px;
   padding: 0 2px;
 }

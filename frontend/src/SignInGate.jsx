@@ -12,7 +12,14 @@ import {
   signOut,
   updateProfile,
 } from "firebase/auth";
-import { ArrowRight, Github, LockKeyhole, Mail } from "lucide-react";
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Github,
+  LockKeyhole,
+  Mail,
+} from "lucide-react";
 import { api, setSessionRefresh, setToken } from "./transport.js";
 import { read, save } from "./match.js";
 
@@ -62,6 +69,7 @@ export default function SignInGate({ children }) {
   const [message, setMessage] = useState("");
   const [methods, setMethods] = useState([]);
   const [mode, setMode] = useState("login");
+  const [showPassword, setShowPassword] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -183,6 +191,7 @@ export default function SignInGate({ children }) {
   }
 
   function changeMode(next) {
+    setShowPassword(false);
     setMode(next);
     setError("");
     setMessage("");
@@ -326,7 +335,7 @@ export default function SignInGate({ children }) {
                   <label>
                     Email
                     <span className="signin-input">
-                      <Mail size={16} aria-hidden="true" />
+                      <Mail size={21} aria-hidden="true" />
                       <input
                         name="email"
                         type="email"
@@ -348,11 +357,11 @@ export default function SignInGate({ children }) {
                         </button>
                       )}
                       <span className="signin-input">
-                        <LockKeyhole size={16} aria-hidden="true" />
+                        <LockKeyhole size={20} aria-hidden="true" />
                         <input
                           id="signin-password"
                           name="password"
-                          type="password"
+                          type={showPassword ? "text" : "password"}
                           autoComplete={
                             mode === "create"
                               ? "new-password"
@@ -362,6 +371,21 @@ export default function SignInGate({ children }) {
                           maxLength={256}
                           required
                         />
+                        <button
+                          type="button"
+                          className="password-toggle"
+                          aria-label={
+                            showPassword ? "Hide password" : "Show password"
+                          }
+                          aria-controls="signin-password"
+                          onClick={() => setShowPassword((visible) => !visible)}
+                        >
+                          {showPassword ? (
+                            <EyeOff size={22} aria-hidden="true" />
+                          ) : (
+                            <Eye size={22} aria-hidden="true" />
+                          )}
+                        </button>
                       </span>
                     </div>
                   )}
@@ -373,7 +397,7 @@ export default function SignInGate({ children }) {
                         : mode === "reset"
                           ? "Send reset link"
                           : "Sign in"}
-                    <ArrowRight size={17} aria-hidden="true" />
+                    <ArrowRight size={23} aria-hidden="true" />
                   </button>
                 </fieldset>
               </form>
