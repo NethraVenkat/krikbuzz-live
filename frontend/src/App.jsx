@@ -1146,6 +1146,13 @@ function MatchCentre({ matches, webSession }) {
                       onSeek={seek}
                       showOverJump
                       playerUrl={replayPlayer}
+                      liveVideoStatus={
+                        view && feed?.player?.roundId === b.roundId
+                          ? "Watching ball-by-ball replay. Select Go live to return to the telecast."
+                          : matchId === "live" && providerStatus === "live"
+                            ? "In-page live video is unavailable. You can replay recorded deliveries below."
+                            : "No live video yet. You can replay recorded deliveries below."
+                      }
                       watchUrl={telecast || broadcaster?.url}
                       watchLabel={telecast ? "Watch live on broadcaster" : broadcaster?.label ? "Open " + broadcaster.label : undefined}
                       live={live}

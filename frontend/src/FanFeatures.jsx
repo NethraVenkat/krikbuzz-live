@@ -40,6 +40,7 @@ export function ReplayTimeline({
   toggle,
   synced,
   playerUrl,
+  liveVideoStatus,
   watchUrl,
   watchLabel,
 }) {
@@ -74,6 +75,20 @@ export function ReplayTimeline({
   }
   return (
     <div className={showOverJump ? "stack replay-controls" : "stack"}>
+      {showOverJump && !playerUrl && (
+        <div className="card replay-availability">
+          <p role="status">{liveVideoStatus}</p>
+          {canSeek && rows.length > 1 && (
+            <button
+              type="button"
+              className="fan-action"
+              onClick={() => onSeek(rows[0].seq, { play: true })}
+            >
+              <Play size={16} aria-hidden="true" /> Replay from the start
+            </button>
+          )}
+        </div>
+      )}
       {playerUrl ? (
         <iframe
           className="replay-live-player"

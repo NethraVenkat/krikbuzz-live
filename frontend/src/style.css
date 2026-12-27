@@ -2826,6 +2826,16 @@ button svg {
   display: flex;
   justify-content: flex-end;
 }
+.replay-availability {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.replay-availability p {
+  margin: 0;
+}
 .replay-controls .replay-preview {
   border-radius: 14px;
 }
