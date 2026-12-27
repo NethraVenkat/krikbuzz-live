@@ -89,6 +89,7 @@ export default function SignInGate({ children }) {
         setBusy(false);
         return;
       }
+      setChecking(true);
       try {
         const stored = read(profileKey, null);
         if (!navigator.onLine && stored?.id === identity.uid) {
@@ -252,6 +253,7 @@ export default function SignInGate({ children }) {
 
   if (local) return children(null);
   if (user) return children({ user, logout });
+  if (checking) return <StartupScreen>Checking your session…</StartupScreen>;
   return (
     <main className="signin-screen">
       <div className="signin-layout">
@@ -277,14 +279,13 @@ export default function SignInGate({ children }) {
           </h2>
           {auth ? (
             <>
-              {checking && <p role="status">Checking your session…</p>}
               {mode === "login" && (
                 <div className="social-signin">
                   {methods.includes("google.com") && (
                     <button
                       className="signin-provider"
                       onClick={() => loginWithProvider("google.com")}
-                      disabled={checking || busy}
+                      disabled={busy}
                     >
                       <GoogleMark /> Continue with Google
                     </button>
@@ -293,7 +294,7 @@ export default function SignInGate({ children }) {
                     <button
                       className="signin-provider"
                       onClick={() => loginWithProvider("github.com")}
-                      disabled={checking || busy}
+                      disabled={busy}
                     >
                       <Github size={18} aria-hidden="true" /> Continue with
                       GitHub
@@ -303,7 +304,7 @@ export default function SignInGate({ children }) {
                     <button
                       className="signin-provider"
                       onClick={() => loginWithProvider("microsoft.com")}
-                      disabled={checking || busy}
+                      disabled={busy}
                     >
                       <span className="microsoft-mark" aria-hidden="true">
                         <i />
@@ -320,7 +321,7 @@ export default function SignInGate({ children }) {
                 <p className="signin-divider">or use email</p>
               )}
               <form className="signin-form" onSubmit={submitEmail}>
-                <fieldset disabled={checking || busy}>
+                <fieldset disabled={busy}>
                   {mode === "create" && (
                     <label>
                       Display name
@@ -413,8 +414,6 @@ export default function SignInGate({ children }) {
                 )}
               </div>
             </>
-          ) : checking ? (
-            <p role="status">Connecting to sign-in…</p>
           ) : (
             <button
               className="signin-provider"
@@ -430,6 +429,20 @@ export default function SignInGate({ children }) {
           )}
           {message && <p role="status">{message}</p>}
         </section>
+      </div>
+    </main>
+  );
+}
+
+export function StartupScreen({ children }) {
+  return (
+    <main className="signin-screen">
+      <div className="signin-intro">
+        <div className="signin-brand">
+          <img src="/mark.svg" width="48" height="48" alt="" />
+          <h1>Krikbuzz <span>Live</span></h1>
+        </div>
+        <p role="status">{children}</p>
       </div>
     </main>
   );

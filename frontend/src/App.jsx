@@ -60,7 +60,7 @@ import {
 } from "./FanFeatures.jsx";
 import { useWatchRoom } from "./useWatchRoom.js";
 import { notifyLiveWicket } from "./wicket-alerts.js";
-import SignInGate from "./SignInGate.jsx";
+import SignInGate, { StartupScreen } from "./SignInGate.jsx";
 
 const nav = [
   ["Match centre", Activity, "", "Match"],
@@ -416,13 +416,13 @@ function MatchApp({ webSession }) {
       active = false;
     };
   }, [attempt]);
+  if (matches === null && !error)
+    return <StartupScreen>Loading matches…</StartupScreen>;
   if (matches === null)
     return (
-      <main className="card empty" role="status">
-        {error || "Loading matches…"}
-        {error && (
-          <button onClick={() => setAttempt((n) => n + 1)}>Retry</button>
-        )}
+      <main className="card empty" role="alert">
+        {error}
+        <button onClick={() => setAttempt((n) => n + 1)}>Retry</button>
       </main>
     );
   return <MatchCentre matches={matches} webSession={webSession} />;
