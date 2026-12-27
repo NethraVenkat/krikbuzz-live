@@ -1,0 +1,30 @@
+name: Live availability
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/live-availability.yml
+  schedule:
+    - cron: "4,14,24,34,44,54 * * * *"
+
+permissions: {}
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the public service
+        env:
+          ORIGIN: https://krikbuzz-live-td50.onrender.com
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = schedule ] && [ "$(date -u +%F)" \> "2027-01-31" ]; then
+            exit 0
+          fi
+          curl --fail --silent --show-error --retry 2 --retry-all-errors --max-time 70 "$ORIGIN/api/health" |
+            jq -e '.status == "ok"'
+          curl --fail --silent --show-error --max-time 20 "$ORIGIN/api/matches" |
+            jq -e 'any(.[]; .id == "demo" and (.seq | type == "number"))'
