@@ -6,6 +6,7 @@ import {
   Bell,
   CalendarDays,
   ChevronDown,
+  ChevronRight,
   Flag,
   Layers3,
   ListFilter,
@@ -59,6 +60,7 @@ import {
 } from "./Panels.jsx";
 import styles from "./Brand.module.css";
 import { ChaseTrend, InningsHighlights } from "./MatchInsights.jsx";
+import { deliveryMarks } from "./delivery-insights.js";
 import {
   CatchUp,
   DeliveryExplanation,
@@ -720,12 +722,19 @@ function MatchCentre({ matches, webSession }) {
       ? feed.broadcaster
       : undefined;
   const latestBall = currentHistory.at(-1);
-  const replayPlayer =
-    latestBall?.source === "sportmonks" && !watch.code &&
-    (!view || view.replayOnly) && providerStatus === "live" && feed?.player &&
-    feed.player.roundId === latestBall.roundId
-      ? feed.player.url
-      : undefined;
+  const videoSettings = {
+    playerUrl:
+      latestBall?.source === "sportmonks" && !watch.code &&
+      (!view || view.replayOnly) && providerStatus === "live" && feed?.player &&
+      feed.player.roundId === latestBall.roundId
+        ? feed.player.url
+        : undefined,
+    videoKey: "krikbuzz.replay.youtube." + (matchId === "live" ? "real" : "simulation"),
+    liveVideoStatus: matchId === "live" && providerStatus === "live"
+      ? "Live video unavailable. This is a replay."
+      : "No live yet. This is a replay.",
+  };
+  const replayPlayer = videoSettings.playerUrl;
   useEffect(() => save(prefix + "view", ownView?.replayOnly ? null : ownView), [ownView]);
   useEffect(() => {
     if (ownView?.replayOnly && (page !== "Replay" || replayPlayer))
@@ -831,6 +840,20 @@ function MatchCentre({ matches, webSession }) {
           (!view?.end || ball.seq <= view.end))
       : [];
   const lastInRound = timelineRows.at(-1)?.seq || head;
+  const reviewThrough = !watch.code && view?.reviewThrough;
+  const seekReplay = (n, options = {}) => {
+    if (watch.code || options.replayOnly) return seek(n, options);
+    setView({
+      seq: n,
+      paused: !options.play,
+      ...(view?.replayOnly ? { replayOnly: true, end: view.end } : {}),
+      ...((!view || reviewThrough) && {
+        reviewThrough: Math.max(reviewThrough || seq, n),
+      }),
+    });
+    setFeedPause(null);
+  };
+  const moments = tab === "Key moments" ? deliveryMarks(balls).slice(-12).reverse() : [];
   const openPage = (name) => {
     const slug = nav.find(([label]) => label === name)?.[2] || "";
     const url = pageUrl(slug);
@@ -1139,11 +1162,7 @@ function MatchCentre({ matches, webSession }) {
                             <Zap size={21} />
                             <h2>Key moments</h2>
                           </div>
-                          {group
-                            .filter((x) => x.wicket || x.batRuns === 6)
-                            .reverse()
-                            .slice(0, 12)
-                            .map((x) => (
+                          {moments.map(({ ball: x, tags }) => (
                               <button
                                 className="moment"
                                 key={x.seq}
@@ -1151,15 +1170,15 @@ function MatchCentre({ matches, webSession }) {
                               >
                                 <Chip b={x} />
                                 <span>
-                                  <b>{x.label} overs</b>
+                                  <b>{tags.join(" · ")} · Ball {x.label}</b>
                                   <small>{x.commentary}</small>
                                 </span>
                                 <ChevronRight size={16} />
                               </button>
                             ))}
-                          {!group.some((x) => x.wicket || x.batRuns === 6) && (
+                          {!moments.length && (
                             <p className="muted">
-                              Wickets and sixes appear here as play unfolds.
+                              Wickets and boundaries appear here as play unfolds.
                             </p>
                           )}
                         </section>
@@ -1175,14 +1194,10 @@ function MatchCentre({ matches, webSession }) {
                       rows={timelineRows}
                       seq={seq}
                       canSeek={!watch.code || !!watch.room?.host}
-                      onSeek={seek}
+                      onSeek={seekReplay}
                       showOverJump
-                      playerUrl={replayPlayer}
-                      liveVideoStatus={
-                        matchId === "live" && providerStatus === "live"
-                          ? "Live video unavailable. This is a replay."
-                          : "No live yet. This is a replay."
-                      }
+                      {...videoSettings}
+                      reviewThrough={reviewThrough}
                       watchUrl={watch.code ? undefined : telecast || broadcaster?.url}
                       watchLabel={telecast ? "Watch live on broadcaster" : broadcaster?.label ? "Open " + broadcaster.label : undefined}
                       live={live}
@@ -1249,6 +1264,10 @@ function MatchCentre({ matches, webSession }) {
               )}
             </div>
           </>
+        ) : page === "Replay" && !watch.code && !view ? (
+          <section className="replay-page" aria-label="Replay controls">
+            <ReplayTimeline rows={[]} showOverJump {...videoSettings} />
+          </section>
         ) : (
           <section className="card empty" role="status">
             <Activity />
@@ -1325,7 +1344,8 @@ function MatchCentre({ matches, webSession }) {
               rows={timelineRows}
               seq={seq}
               canSeek={!watch.code || !!watch.room?.host}
-              onSeek={seek}
+              onSeek={seekReplay}
+              reviewThrough={reviewThrough}
             />
           ) : modal === "explain" ? (
             <DeliveryExplanation

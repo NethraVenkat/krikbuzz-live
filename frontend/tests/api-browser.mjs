@@ -8,7 +8,8 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ serviceWorkers: "block" });
-  page.on("pageerror", (error) => console.error(error.message));
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.addInitScript(() => {
     window.SpeechRecognition = class {
       start() {
@@ -33,6 +34,9 @@ try {
     chatAuthorized = false,
     bootstrappedAt,
     replays = [];
+  await page.route("https://www.youtube.com/embed/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>Test YouTube embed</title>" }),
+  );
   await page.route("**/api/**", async (route) => {
     const req = route.request(),
       url = new URL(req.url()),
@@ -49,6 +53,7 @@ try {
           status: "live",
           seq: head,
         },
+        { id: "live", name: "Real match fixture", status: "live", seq: head },
       ];
     } else if (path === "/api/feed-status") {
       body = { configured: true, state: "waiting_for_covered_t20" };
@@ -72,7 +77,9 @@ try {
       body = {
         balls: roundThrough(bootstrappedAt).filter(
           (ball) => ball.seq <= bootstrappedAt,
-        ),
+        ).map((ball) => path.includes("/live/")
+          ? { ...ball, source: "sportmonks", matchId: "live" }
+          : ball),
       };
     } else if (path.endsWith("/ask")) {
       const args = req.postDataJSON();
@@ -215,13 +222,18 @@ try {
     .first()
     .click();
   assert.equal(new URL(page.url()).searchParams.get("page"), "fixtures");
+  await page.getByLabel("Fixture source").selectOption("real");
   await page.getByRole("searchbox", { name: "Search fixtures" }).fill("Sydney");
   await page
     .getByRole("heading", { name: "Sydney Sixers vs Brisbane Heat" })
     .waitFor();
-  await page.getByRole("button", { name: "Save fixture", exact: true }).click();
+  await page.getByRole("button", { name: "Details for Sydney Sixers vs Brisbane Heat" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Add to calendar" }).click();
+  assert.equal((await download).suggestedFilename(), "krikbuzz-fixture.ics");
+  await page.getByRole("button", { name: "Save match", exact: true }).click();
   await page
-    .getByRole("button", { name: "Saved", exact: true })
+    .getByRole("button", { name: "Saved matches", exact: true })
     .first()
     .click();
   await page
@@ -233,17 +245,66 @@ try {
     .first()
     .waitFor();
   await page.getByRole("link", { name: "Replay", exact: true }).first().click();
+  const replay = page.getByRole("region", { name: "Replay controls" });
+  const slider = replay.getByRole("slider", { name: "Replay position" });
+  assert.match(await replay.locator("iframe").getAttribute("src"), /uhxpoob6-h4/);
+  const markers = replay.locator(".replay-markers");
+  await markers.locator("summary").click();
+  const moments = markers.getByRole("button");
+  assert.ok(await moments.count() > 1);
+  await moments.last().click();
+  assert.equal(await moments.last().getAttribute("aria-current"), "true");
+  await moments.first().click();
+  assert.equal(await moments.first().getAttribute("aria-current"), "true");
+  await replay.getByRole("button", { name: "Previous ball" }).click();
+  await replay.getByRole("button", { name: "Next ball" }).click();
+  assert.equal(await moments.first().getAttribute("aria-current"), "true");
+  await replay.locator(".replay-deliveries button").nth(1).click();
+  assert.equal(await replay.locator(".replay-deliveries button").first().getAttribute("aria-current"), "true");
+  await replay.getByRole("button", { name: "Back to video" }).click();
   const jump = page.getByLabel("Jump to over");
   await jump.selectOption({ index: 0 });
-  assert.equal(
-    await page.getByRole("slider", { name: "Replay position" }).inputValue(),
-    "0",
-  );
-  await page.getByRole("button", { name: "Play", exact: true }).click();
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
-  await page.getByRole("button", { name: "Go live", exact: true }).click();
-  await page.getByRole("button", { name: "Replay over", exact: true }).click();
-  await page.getByRole("button", { name: "Go live", exact: true }).click();
+  assert.equal(await slider.inputValue(), "0");
+  assert.ok(await replay.getByRole("button", { name: "Previous ball" }).isDisabled());
+  await slider.press("ArrowRight");
+  assert.equal(await slider.inputValue(), "1");
+  await replay.getByRole("button", { name: "Play score replay" }).click();
+  await replay.getByRole("button", { name: "Pause score replay" }).click();
+  await replay.getByRole("button", { name: "Replay score from the start" }).click();
+  await replay.getByRole("button", { name: "Pause score replay" }).waitFor();
+  await replay.getByRole("button", { name: "Back to video" }).click();
+  assert.ok(await replay.getByRole("button", { name: "Next ball" }).isDisabled());
+
+  async function setVideo(id) {
+    await replay.getByText("Play a YouTube live stream or replay", { exact: true }).click();
+    await replay.getByLabel("YouTube link").fill("https://example.com/watch?v=" + id);
+    await replay.getByRole("button", { name: "Play in Replay" }).click();
+    await replay.getByRole("alert").waitFor();
+    await replay.getByLabel("YouTube link").fill("https://www.youtube.com/live/" + id);
+    await replay.getByRole("button", { name: "Play in Replay" }).click();
+    assert.match(await replay.locator("iframe").getAttribute("src"), new RegExp(id));
+  }
+  await setVideo("Az52B-vdUsw");
+  await page.getByRole("link", { name: "Real match", exact: true }).click();
+  await page.getByText("Sportmonks", { exact: true }).waitFor();
+  await setVideo("qyDpetzHRBA");
+  await page.reload();
+  assert.match(await replay.locator("iframe").getAttribute("src"), /qyDpetzHRBA/);
+  await page.getByRole("link", { name: "Simulation", exact: true }).click();
+  assert.match(await replay.locator("iframe").getAttribute("src"), /Az52B-vdUsw/);
+  await replay.getByText("Change YouTube video", { exact: true }).click();
+  await replay.getByRole("button", { name: "Use demo video" }).click();
+  await replay.locator("video").waitFor();
+  await replay.getByText("Play a YouTube live stream or replay", { exact: true }).click();
+  await replay.getByRole("button", { name: "Use cricket replay" }).click();
+  assert.match(await replay.locator("iframe").getAttribute("src"), /uhxpoob6-h4/);
+
+  await page.getByRole("link", { name: "Match centre", exact: true }).first().click();
+  await page.getByRole("button", { name: "Key moments", exact: true }).click();
+  const moment = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Key moments", exact: true }) });
+  await moment.getByRole("button").first().click();
+  await page.getByRole("heading", { name: "Explain this ball", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
   for (const width of [
     320, 360, 390, 430, 768, 820, 841, 920, 1024, 1151, 1280, 1281, 1440, 1586,
   ]) {
@@ -265,7 +326,7 @@ try {
         .waitFor();
       const content = {
         "Match centre": ".feed",
-        Fixtures: ".fixture-row",
+        Fixtures: ".fixture-expand",
         Replay: ".replay-controls",
         Predictions: ".picks-grid",
         "Fan chat": ".chat",
@@ -293,6 +354,7 @@ try {
       );
     }
   }
+  assert.deepEqual(pageErrors, []);
   console.log(
     "API adapter passed: socket replay, delayed Ask, voice review, bearer authorization, moderation feedback, fixtures, replay controls, and all five pages at fourteen viewport widths.",
   );

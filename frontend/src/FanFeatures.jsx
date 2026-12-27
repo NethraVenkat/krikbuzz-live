@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Bell,
   CalendarDays,
@@ -14,6 +14,7 @@ import {
 import { api, apiMode } from "./transport.js";
 import { readWicketAlerts, saveWicketAlerts } from "./wicket-alerts.js";
 import { read, save } from "./match.js";
+import { youtubeEmbed } from "./youtube.js";
 import {
   deliveryMarks,
   explainDelivery,
@@ -29,31 +30,122 @@ function Action({ icon: Icon, children, ...props }) {
   );
 }
 
-function MatchVideo({ playerUrl, liveVideoStatus, onScoreReplay }) {
-  if (playerUrl) return (
-    <iframe
-      className="replay-live-player"
-      src={playerUrl}
-      title="Official live cricket telecast"
-      allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-      allowFullScreen
-      referrerPolicy="strict-origin-when-cross-origin"
-    />
-  );
+const archivedBroadcast = "uhxpoob6-h4";
 
+function MatchVideo({ playerUrl, videoKey, liveVideoStatus, onScoreReplay }) {
+  const [saved, setSaved] = useState(() => read(videoKey, ""));
+  const [input, setInput] = useState(saved || "");
+  const [error, setError] = useState("");
+  const videoOptions = useRef(null);
+  const customPlayer = youtubeEmbed(saved || "");
+  const officialPlayer = youtubeEmbed(playerUrl) || playerUrl;
+  const archive = !officialPlayer && !customPlayer && saved !== false;
+  const source = officialPlayer || customPlayer || (archive ? youtubeEmbed(archivedBroadcast) : null);
+  function setVideo(event) {
+    event.preventDefault();
+    if (!youtubeEmbed(input)) {
+      setError("Enter a YouTube live, watch, or share link.");
+      return;
+    }
+    save(videoKey, input.trim());
+    setSaved(input.trim());
+    setError("");
+    videoOptions.current.open = false;
+  }
   return (
     <>
-      <p className="replay-video-note" role="status">{liveVideoStatus}</p>
-      <video
-        className="replay-live-player"
-        aria-label="Simulated cricket replay"
-        src="/simulation-replay.mp4"
-        controls
-        autoPlay
-        muted
-        loop
-        playsInline
-      />
+      {archive && (
+        <p className="replay-video-note" role="status">
+          No live video yet. Replay: Surrey vs Somerset.
+        </p>
+      )}
+      {customPlayer && !officialPlayer && (
+        <p className="replay-video-note">
+          YouTube broadcast · Plays independently of the score timeline.
+        </p>
+      )}
+      {source ? (
+        <iframe
+          className="replay-live-player"
+          src={source}
+          title={
+            officialPlayer
+              ? "Official live cricket telecast"
+              : "YouTube cricket player"
+          }
+          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+        />
+      ) : (
+        <>
+          <p className="replay-video-note" role="status">
+            {liveVideoStatus}
+          </p>
+          <video
+            className="replay-live-player"
+            aria-label="Simulated cricket replay"
+            src="/simulation-replay.mp4"
+            controls
+            autoPlay
+            muted
+            loop
+            playsInline
+          />
+        </>
+      )}
+      {!officialPlayer && (
+        <details className="replay-video-options" ref={videoOptions}>
+          <summary>
+            {customPlayer
+              ? "Change YouTube video"
+              : "Play a YouTube live stream or replay"}
+          </summary>
+          <form onSubmit={setVideo}>
+            <label>
+              YouTube link
+              <input
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                required
+              />
+            </label>
+            <button className="fan-action" type="submit">
+              Play in Replay
+            </button>
+            {source && (
+              <button
+                className="fan-action"
+                type="button"
+                onClick={() => {
+                  save(videoKey, false);
+                  setSaved(false);
+                  setInput("");
+                  setError("");
+                  videoOptions.current.open = false;
+                }}
+              >
+                Use demo video
+              </button>
+            )}
+            {saved === false && (
+              <button
+                className="fan-action"
+                type="button"
+                onClick={() => {
+                  save(videoKey, "");
+                  setSaved("");
+                  setError("");
+                  videoOptions.current.open = false;
+                }}
+              >
+                Use cricket replay
+              </button>
+            )}
+            {error && <p role="alert">{error}</p>}
+          </form>
+        </details>
+      )}
       {onScoreReplay && (
         <div className="replay-broadcaster">
           <button type="button" className="fan-action" onClick={onScoreReplay}>
@@ -76,20 +168,36 @@ export function ReplayTimeline({
   toggle,
   synced,
   playerUrl,
+  videoKey,
+  reviewThrough,
   liveVideoStatus,
   watchUrl,
   watchLabel,
 }) {
   if (!rows.length)
     return (
-      <p className="muted">Deliveries will appear here when play starts.</p>
+      <div className="stack replay-controls">
+        {showOverJump && !synced && (
+          <MatchVideo
+            key={videoKey}
+            playerUrl={playerUrl}
+            videoKey={videoKey}
+            liveVideoStatus={liveVideoStatus}
+          />
+        )}
+        <p className="muted">Deliveries will appear here when play starts.</p>
+      </div>
     );
   const selected = Math.max(
     0,
     rows.findIndex((ball) => ball.seq === seq),
   );
   const current = rows[selected];
-  const marks = deliveryMarks(rows.slice(0, selected + 1)).reverse();
+  const marks = deliveryMarks(
+    reviewThrough
+      ? rows.filter((ball) => ball.seq <= reviewThrough)
+      : rows.slice(0, selected + 1),
+  ).reverse();
   const overStarts = showOverJump
     ? rows.filter(
         (ball, i) =>
@@ -113,47 +221,67 @@ export function ReplayTimeline({
     <div className={showOverJump ? "stack replay-controls" : "stack"}>
       {showOverJump && !synced && (
         <MatchVideo
-          key={playerUrl || "archive"}
+          key={videoKey}
           playerUrl={playerUrl}
+          videoKey={videoKey}
           liveVideoStatus={liveVideoStatus}
-          onScoreReplay={canSeek && rows.length > 1 ? () => onSeek(rows[0].seq, { play: true, replayOnly: true }) : undefined}
+          onScoreReplay={
+            canSeek && rows.length > 1
+              ? () => onSeek(rows[0].seq, { play: true, replayOnly: true })
+              : undefined
+          }
         />
       )}
       {showOverJump && synced && (
         <div className="replay-availability">
           <strong>Ball-by-ball replay</strong>
-          <button className="fan-action" onClick={() => onSeek(rows[0].seq, {play: true, replayOnly: true})} disabled={!canSeek}>
+          <button
+            className="fan-action"
+            onClick={() =>
+              onSeek(rows[0].seq, { play: true, replayOnly: true })
+            }
+            disabled={!canSeek}
+          >
             Replay score from the start
           </button>
         </div>
       )}
-      {(!showOverJump || synced) && <div className={"replay-score" + (showOverJump ? " replay-preview" : "")}>
-        <span>
-          Innings {current.innings} · Ball {current.label}
-        </span>
-        <strong>{scoreText(current.scoreAfter)}</strong>
-        {showOverJump && (
-          <div className="replay-event">
-            <h3>
-              {current.bowler} to {current.striker}
-            </h3>
-            <p>{current.commentary || "Commentary pending."}</p>
-          </div>
-        )}
-        {showOverJump && toggle && (
-          <button
-            className="replay-toggle"
-            disabled={!canSeek || rows.length < 2}
-            onClick={toggleReplay}
-            aria-label={playing ? "Pause score replay" : "Play score replay"}
-          >
-            {playing ? <Pause size={26} /> : <Play size={26} />}
-          </button>
-        )}
-      </div>}
+      {(!showOverJump || synced) && (
+        <div
+          className={"replay-score" + (showOverJump ? " replay-preview" : "")}
+        >
+          <span>
+            Innings {current.innings} · Ball {current.label}
+          </span>
+          <strong>{scoreText(current.scoreAfter)}</strong>
+          {showOverJump && (
+            <div className="replay-event">
+              <h3>
+                {current.bowler} to {current.striker}
+              </h3>
+              <p>{current.commentary || "Commentary pending."}</p>
+            </div>
+          )}
+          {showOverJump && toggle && (
+            <button
+              className="replay-toggle"
+              disabled={!canSeek || rows.length < 2}
+              onClick={toggleReplay}
+              aria-label={playing ? "Pause score replay" : "Play score replay"}
+            >
+              {playing ? <Pause size={26} /> : <Play size={26} />}
+            </button>
+          )}
+        </div>
+      )}
       {watchUrl && (
         <div className="replay-broadcaster">
-          <a className="telecast-link" href={watchUrl} target="_blank" rel="noopener noreferrer">
+          <a
+            className="telecast-link"
+            href={watchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             {watchLabel || "Open broadcaster"}
           </a>
         </div>
@@ -210,7 +338,7 @@ export function ReplayTimeline({
         </button>
         {showOverJump && synced && toggle && (
           <button className="fan-action" onClick={live}>
-            <Radio size={16} /> Go live
+            <Radio size={16} /> Back to video
           </button>
         )}
       </div>
@@ -223,48 +351,59 @@ export function ReplayTimeline({
             <History size={20} aria-hidden="true" />
             <h2>Replay timeline</h2>
           </div>
-          {rows.slice(Math.max(0, selected - 3), selected + 1).reverse().map((ball) => (
-            <button
-              key={ball.seq}
-              className="replay-delivery"
-              aria-current={ball.seq === current.seq ? "true" : undefined}
-              disabled={!canSeek}
-              onClick={() => onSeek(ball.seq)}
-            >
-              <strong>{ball.label}</strong>
-              <span>{ball.commentary || `${ball.bowler} to ${ball.striker}`}</span>
-              <strong>{ball.scoreAfter.runs}/{ball.scoreAfter.wickets}</strong>
-            </button>
-          ))}
+          {rows
+            .slice(Math.max(0, selected - 3), selected + 1)
+            .reverse()
+            .map((ball) => (
+              <button
+                key={ball.seq}
+                className="replay-delivery"
+                aria-current={ball.seq === current.seq ? "true" : undefined}
+                disabled={!canSeek}
+                onClick={() => onSeek(ball.seq)}
+              >
+                <strong>{ball.label}</strong>
+                <span>
+                  {ball.commentary || `${ball.bowler} to ${ball.striker}`}
+                </span>
+                <strong>
+                  {ball.scoreAfter.runs}/{ball.scoreAfter.wickets}
+                </strong>
+              </button>
+            ))}
         </section>
       )}
-      <details className="card replay-markers" open={showOverJump ? undefined : true}>
-        <summary>Key moments</summary>
+      <details
+        className="card replay-markers"
+        open={showOverJump ? undefined : true}
+      >
+        <summary>Key moments ({marks.length})</summary>
         <div className="fan-scroll" aria-label="Replay markers">
-        {marks.length ? (
-          marks.map(({ ball, tags }) => (
-            <button
-              key={ball.seq}
-              type="button"
-              className="moment"
-              disabled={!canSeek}
-              onClick={() => onSeek(ball.seq)}
-            >
-              <Play size={14} />
-              <span>
-                <strong>{tags.join(" · ")}</strong>
-                <small>
-                  Innings {ball.innings} · Ball {ball.label}
-                </small>
-              </span>
-              {showOverJump && <b>{scoreText(ball.scoreAfter)}</b>}
-            </button>
-          ))
-        ) : (
-          <p className="muted">
-            No wickets, boundaries, or innings changes up to this ball.
-          </p>
-        )}
+          {marks.length ? (
+            marks.map(({ ball, tags }) => (
+              <button
+                key={ball.seq}
+                type="button"
+                className="moment"
+                aria-current={ball.seq === current.seq ? "true" : undefined}
+                disabled={!canSeek}
+                onClick={() => onSeek(ball.seq)}
+              >
+                <Play size={14} />
+                <span>
+                  <strong>{tags.join(" · ")}</strong>
+                  <small>
+                    Innings {ball.innings} · Ball {ball.label}
+                  </small>
+                </span>
+                {showOverJump && <b>{scoreText(ball.scoreAfter)}</b>}
+              </button>
+            ))
+          ) : (
+            <p className="muted">
+              No wickets, boundaries, or innings changes in this view.
+            </p>
+          )}
         </div>
       </details>
     </div>

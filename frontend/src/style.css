@@ -2827,6 +2827,28 @@ button svg {
   color: #46625a;
   font-size: 13px;
 }
+.replay-video-options summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+}
+.replay-video-options form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.replay-video-options label {
+  flex: 1 1 230px;
+}
+.replay-video-options input {
+  width: 100%;
+}
+.replay-markers .moment[aria-current="true"] {
+  background: #e5f8c9;
+}
 .broadcast-telecast .telecast-link,
 .watch-preview-caption .telecast-link,
 .replay-broadcaster .telecast-link {
