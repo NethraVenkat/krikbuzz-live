@@ -60,6 +60,8 @@ Connect this repository to Render as a Docker web service, or use its Blueprint.
 
 Enable Google in Firebase Authentication and add your public hostname under Authorized domains. The production browser asks for Google sign-in before it starts the match centre. Enable Email/Password for the signup, login, and reset API contract. Allow the hosting region’s outbound addresses in Atlas and set the health-check path to `/api/health`. Render’s free service may pause when idle.
 
+The [availability workflow](https://github.com/NethraVenkat/krikbuzz-live/actions/workflows/live-availability.yml) checks the public URL hourly through January 31, 2027 UTC. This leaves the service free to sleep between visits and limits unattended simulator writes. Cold starts and provider capacity still apply.
+
 The Firebase Admin service account must belong to the same project as the web API key. When using `FIREBASE_ADMIN_JSON`, the backend reads it directly and does not need the credential file. Never commit service-account keys or put them in frontend variables.
 
 Without an Admin service account, the backend verifies Firebase ID tokens using public signing keys, checks the account with Firebase, and records app logout revocations in MongoDB. A service account enables Firebase-wide refresh-token revocation on logout.
