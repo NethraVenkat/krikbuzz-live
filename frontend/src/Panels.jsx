@@ -6,6 +6,7 @@ import {
   Radio,
   ChevronRight,
   Trophy,
+  Target,
   Sparkles,
   LockKeyhole,
   MessageCircle,
@@ -484,6 +485,7 @@ export function Predict({
   user,
   login,
   large,
+  watchPage,
   event,
   online = true,
   available = true,
@@ -619,9 +621,9 @@ export function Predict({
     <section className="card prediction">
       <div className="cardtitle">
         <span className="tile amber">
-          <Trophy size={19} />
+          {watchPage ? <Target size={19} /> : <Trophy size={19} />}
         </span>
-        <h2>{large ? "Make your prediction" : "Over predictor"}</h2>
+        <h2>{large ? "Make your prediction" : watchPage ? "Match predictions" : "Over predictor"}</h2>
       </div>
       {!available ? (
         <p className="muted">
@@ -633,7 +635,7 @@ export function Predict({
       ) : (
         <>
           <p>
-            How many runs in <b>over {next}</b>?
+            {large ? <>How many runs will be scored in the next over (Over {next})?</> : <>How many runs in <b>over {next}</b>?</>}
           </p>
           <div className="choices">
             {buckets.map((x) => (
@@ -693,6 +695,10 @@ export function Predict({
               <strong>{ball.target || ball.scoreAfter.runs}</strong>
             </div>
             <div>
+              <span>{ball.team}</span>
+              <strong>{ball.scoreAfter.runs}/{ball.scoreAfter.wickets}</strong>
+            </div>
+            <div>
               <span>{ball.target ? "Runs needed" : "Wickets"}</span>
               <strong>
                 {ball.target
@@ -704,6 +710,16 @@ export function Predict({
               <span>Balls left</span>
               <strong>{Math.max(0, 120 - ball.scoreAfter.legalBalls)}</strong>
             </div>
+            {ball.target > 0 && (
+              <div>
+                <span>RRR</span>
+                <strong>
+                  {ball.scoreAfter.legalBalls < 120
+                    ? (6 * Math.max(0, ball.target - ball.scoreAfter.runs) / (120 - ball.scoreAfter.legalBalls)).toFixed(2)
+                    : "—"}
+                </strong>
+              </div>
+            )}
           </div>
           <h3>Recent overs</h3>
           <div className="over-totals">
@@ -737,7 +753,7 @@ export function Predict({
           <span className="tile">
             <ChartNoAxesColumn size={20} />
           </span>
-          <h2>Leaderboard</h2>
+          <h2>Standings</h2>
         </div>
         {ranks.length ? (
           <table>

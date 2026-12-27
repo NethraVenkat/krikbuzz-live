@@ -2845,6 +2845,64 @@ button svg {
 .replay-markers .fan-scroll {
   margin-top: 8px;
 }
+.chat-opponent {
+  display: none;
+}
+@media (min-width: 1151px) {
+  .chat-hero .scorestage {
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 24px;
+  }
+  .chat-hero .scorestage > div:first-child {
+    position: relative;
+  }
+  .chat-hero .chat-opponent {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    white-space: nowrap;
+    font-size: 25px;
+    font-weight: 700;
+  }
+  .chat-opponent > span {
+    font-size: 18px;
+    color: #b4d1c3;
+  }
+  .chat-hero .opponent {
+    position: absolute;
+    margin-left: clamp(325px, 28vw, 447px);
+    margin-top: 54px;
+    border: 0;
+    border-left: 1px solid #89a59c;
+    border-radius: 0;
+    background: transparent;
+    padding-block: 0;
+  }
+  .chat-hero .opponent small,
+  .chat-hero .players {
+    display: none;
+  }
+  .chat-hero .heroteam h2 {
+    font-size: 27px;
+  }
+  .chat-hero .score strong,
+  .prediction-hero .score strong {
+    font-size: clamp(62px, 4.8vw, 76px);
+  }
+  .chat-layout .leftcol {
+    align-self: stretch;
+  }
+  .chat-layout .chat {
+    min-height: 100%;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .picks-grid {
+    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+  }
+  .match-stats .fan-stat-grid {
+    grid-template-columns: repeat(auto-fit, minmax(75px, 1fr));
+  }
+}
 @media (min-width: 1000px) {
   .replay-hero .heroshade {
     padding-block: 10px;

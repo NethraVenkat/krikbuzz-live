@@ -273,7 +273,10 @@ function Hero({ b, view, group, firstInnings, providerStatus, page }) {
     !view && providerStatus === "finished" && b.source === "sportmonks";
   const targetReached = b.target > 0 && s.runs >= b.target;
   return (
-    <section className={"hero" + (page === "Replay" ? " replay-hero" : "")} aria-label="Match scoreboard">
+    <section
+      className={`hero${page === "Replay" ? " replay-hero" : page === "Fan chat" ? " chat-hero" : page === "Predictions" ? " prediction-hero" : ""}`}
+      aria-label="Match scoreboard"
+    >
       <div className="heroshade">
         <div className="herotop">
           <span className="pill">
@@ -300,6 +303,11 @@ function Hero({ b, view, group, firstInnings, providerStatus, page }) {
                 {b.teamName ||
                   [team?.city, team?.name].filter(Boolean).join(" ")}
               </h2>
+              {page === "Fan chat" && (
+                <span className="chat-opponent">
+                  <span>vs</span> {b.opponentName || (b.team === "MUM" ? "Bengaluru Blaze" : "Mumbai Mavericks")}
+                </span>
+              )}
             </div>
             <div className="score">
               <strong>
@@ -554,7 +562,6 @@ const feedMessages = {
   provider_unavailable: "The live cricket provider is temporarily unavailable.",
   reconciliation_or_network:
     "The real match feed is waiting for verified data.",
-  stale: "The live cricket provider is temporarily delayed.",
 };
 
 function useLiveFeedStatus() {
@@ -1178,7 +1185,7 @@ function MatchCentre({ matches, webSession }) {
                         </p>
                       </section>
                     ) : (
-                      <Predict {...predictor} />
+                      <Predict {...predictor} watchPage={page === "Fan chat"} />
                     ))}
                   {page === "Replay" && (
                     <OverOverview group={group} ball={b} explain={explain} />
