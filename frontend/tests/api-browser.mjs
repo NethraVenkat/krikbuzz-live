@@ -11,6 +11,18 @@ try {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.addInitScript(() => {
+    const subscription = {
+      endpoint: "https://push.example.test/wicket",
+      toJSON() {
+        return { endpoint: this.endpoint, keys: { p256dh: "fixture", auth: "fixture" } };
+      },
+    };
+    Object.defineProperty(Notification, "permission", { value: "granted" });
+    Notification.requestPermission = async () => "granted";
+    navigator.serviceWorker.getRegistration = async () => ({
+      active: true,
+      pushManager: { getSubscription: async () => subscription },
+    });
     window.SpeechRecognition = class {
       start() {
         setTimeout(() => {
@@ -34,6 +46,7 @@ try {
     chatAuthorized = false,
     bootstrappedAt,
     officialPlayer = false,
+    alertOperations = [],
     replays = [];
   await page.route("https://www.youtube.com/embed/**", (route) =>
     route.fulfill({ contentType: "text/html", body: "<title>Test YouTube embed</title>" }),
@@ -120,6 +133,12 @@ try {
     else if (path.endsWith("/auth/reset-password")) {
       assert.equal(req.postDataJSON().email, "fan@example.com");
       body = { ok: true };
+    } else if (path.includes("/wicket-alerts")) {
+      const operation = path.split("/").at(-1);
+      assert.equal(req.postDataJSON().endpoint, "https://push.example.test/wicket");
+      alertOperations.push(operation);
+      if (operation === "wicket-alerts") assert.equal(req.postDataJSON().spoilerFree, false);
+      if (operation === "test") body = { delaySeconds: 10 };
     } else if (path.endsWith("/leaderboard")) body = { leaderboard: [] };
     else if (path.endsWith("/mine")) body = { predictions: [] };
     else if (path.endsWith("/chat") && req.method() === "GET")
@@ -257,6 +276,17 @@ try {
     .getByRole("dialog")
     .getByRole("button", { name: "Sign in", exact: true })
     .click();
+  await page.getByRole("button", { name: "Wicket alerts", exact: true }).click();
+  const alerts = page.getByRole("dialog", { name: "Wicket alerts" });
+  await alerts.getByLabel("Hide wicket and score details").uncheck();
+  await alerts.getByRole("button", { name: "Enable or update alerts" }).click();
+  await alerts.getByText(/Wicket alerts enabled/).waitFor();
+  await alerts.getByRole("button", { name: "Test closed-app alert" }).click();
+  await alerts.getByText(/A test alert will be sent in 10 seconds/).waitFor();
+  await alerts.getByRole("button", { name: "Stop alerts" }).click();
+  await alerts.getByText(/Wicket alerts stopped/).waitFor();
+  assert.deepEqual(alertOperations, ["wicket-alerts", "test", "stop"]);
+  await alerts.getByRole("button", { name: "Close dialog" }).click();
   await page
     .getByRole("link", { name: "Fan chat", exact: true })
     .first()
