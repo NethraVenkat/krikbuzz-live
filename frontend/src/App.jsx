@@ -563,21 +563,6 @@ function MatchApp({ webSession }) {
   return <MatchCentre matches={matches} webSession={webSession} />;
 }
 
-const feedMessages = {
-  missing_token: "The real match feed is awaiting setup.",
-  invalid_token: "The live cricket provider rejected its credentials.",
-  plan_access:
-    "Ball-by-ball access is unavailable on the current provider plan.",
-  waiting: "Checking for a covered T20 match.",
-  waiting_for_covered_t20: "Waiting for a T20 match covered by the provider.",
-  waiting_for_deliveries: "Waiting for verified deliveries from the provider.",
-  rate_limited:
-    "The live cricket provider is temporarily rate-limiting requests.",
-  provider_unavailable: "The live cricket provider is temporarily unavailable.",
-  reconciliation_or_network:
-    "The real match feed is waiting for verified data.",
-};
-
 function useLiveFeedStatus() {
   const [feed, setFeed] = useState(null);
   useEffect(() => {
@@ -615,25 +600,14 @@ function useLiveFeedStatus() {
 }
 
 function LiveFeedNotice({ feed }) {
-  if (!feed) return null;
-  if (feed.state === "live" || feed.state === "finished")
-    return (
-      <div className="notice" role="status">
-        <Radio size={16} />{" "}
-        <a href="?match=live">Open the real match scorecard</a>
-        {feed.telecast && <TelecastLink url={feed.telecast.url} />}
-      </div>
-    );
-  if (
-    ["missing_token", "waiting", "waiting_for_covered_t20"].includes(feed.state)
-  )
-    return null;
-  const label = feedMessages[feed.state];
-  return label ? (
+  if (feed?.state !== "live" && feed?.state !== "finished") return null;
+  return (
     <div className="notice" role="status">
-      <Radio size={16} /> {label}
+      <Radio size={16} />{" "}
+      <a href="?match=live">Open the real match scorecard</a>
+      {feed.telecast && <TelecastLink url={feed.telecast.url} />}
     </div>
-  ) : null;
+  );
 }
 
 function MatchCentre({ matches, webSession }) {

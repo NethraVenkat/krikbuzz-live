@@ -73,7 +73,7 @@ try {
       const roundId = ballAt(head).roundId;
       body = {
         configured: true,
-        state: "live",
+        state: officialPlayer ? "live" : "reconciliation_or_network",
         broadcaster: {
           url: "https://www.hotstar.com/in/sports",
           label: "JioHotstar (India)",
@@ -165,6 +165,7 @@ try {
     }
     s.send(JSON.stringify({ type: "ready", seq: head }));
   });
+  const initialFeedStatus = page.waitForResponse("**/api/feed-status");
   await page.goto("http://127.0.0.1:" + server.httpServer.address().port, {
     waitUntil: "domcontentloaded",
     timeout: 60000,
@@ -179,6 +180,7 @@ try {
   assert.equal(connection, "Connected");
   assert.equal(bootstrappedAt, initialSeq);
   assert.ok(!replays.includes(0));
+  assert.equal((await (await initialFeedStatus).json()).state, "reconciliation_or_network");
   const commentary = page.getByRole("region", { name: "Ball commentary" });
   const deliveries = commentary.locator(".delivery");
   const initialDeliveryCount = await deliveries.count();
@@ -193,6 +195,10 @@ try {
   await page.getByRole("button", { name: "Resume feed" }).click();
   await page.getByRole("button", { name: "Scorecard", exact: true }).click();
   await page.getByRole("cell", { name: /Arjun Rao/ }).waitFor();
+  assert.equal(
+    await page.getByText("The real match feed is waiting for verified data.", { exact: true }).count(),
+    0,
+  );
   await page.getByRole("button", { name: "Commentary", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 850 });
   await page.getByRole("button", { name: "Sync", exact: true }).click();
