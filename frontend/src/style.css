@@ -247,10 +247,12 @@ main,
 }
 .signin-screen {
   min-height: 100svh;
+  min-height: 100dvh;
   max-width: none;
   display: grid;
   place-items: center;
   padding: clamp(16px, 4vw, 56px);
+  padding-block: clamp(8px, 2dvh, 24px);
   background:
     linear-gradient(115deg, #102d29ef, #12392fb5),
     url("/stadium.jpg") center / cover;
@@ -533,6 +535,106 @@ main,
   font-weight: 600;
   min-height: 30px;
   padding: 0 2px;
+}
+@media (max-height: 760px) {
+  .signin-card {
+    padding-block: clamp(16px, 3dvh, 24px);
+    gap: 12px;
+  }
+  .signin-card h2 {
+    font-size: clamp(32px, 5.5dvh, 42px);
+    margin-bottom: 0;
+  }
+  .signin-form fieldset {
+    gap: 10px;
+  }
+  .signin-provider,
+  .signin-form input,
+  .signin-submit,
+  .signin-links button {
+    min-height: 44px;
+  }
+}
+@media (max-height: 660px) {
+  .signin-screen {
+    padding-block: 8px;
+  }
+  .signin-layout {
+    row-gap: 12px;
+  }
+  .signin-card {
+    gap: 9px;
+    padding-block: 14px;
+    font-size: 15px;
+  }
+  .signin-card h2 {
+    font-size: 30px;
+  }
+  .signin-form fieldset {
+    gap: 7px;
+  }
+  .signin-form label,
+  .signin-password {
+    row-gap: 3px;
+  }
+  .signin-submit {
+    margin-top: 0;
+  }
+}
+@media (max-width: 720px) and (max-height: 590px) {
+  .signin-intro p {
+    display: none;
+  }
+}
+@media (max-height: 500px) and (min-width: 560px) {
+  .signin-layout {
+    width: min(100%, 850px);
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 44%);
+    gap: 18px;
+  }
+  .signin-brand h1 {
+    font-size: clamp(26px, 5vw, 48px);
+  }
+  .signin-card {
+    padding: 10px 18px;
+    gap: 6px;
+  }
+  .signin-card h2 {
+    font-size: 25px;
+  }
+  .signin-provider,
+  .signin-form input,
+  .signin-submit,
+  .signin-links button {
+    min-height: 37px;
+    padding-block: 4px;
+  }
+  .signin-form fieldset {
+    gap: 4px;
+  }
+  .signin-password > button {
+    min-height: 22px;
+  }
+}
+@media (max-height: 400px) and (min-width: 560px) {
+  .signin-card {
+    padding-block: 8px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .signin-card h2 {
+    font-size: 22px;
+  }
+  .signin-form label,
+  .signin-password {
+    row-gap: 1px;
+  }
+  .signin-password > button {
+    min-height: 18px;
+  }
+  .signin-form input {
+    min-height: 34px;
+  }
 }
 .microsoft-mark {
   width: 17px;
