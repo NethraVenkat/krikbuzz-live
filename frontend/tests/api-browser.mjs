@@ -183,6 +183,7 @@ try {
     .click();
   await page.getByText("Missed deliveries", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Dismiss catch-up" }).click();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Forgot password?" }).click();
   await page.getByLabel("Email").fill("fan@example.com");
@@ -238,7 +239,14 @@ try {
     await page.getByRole("slider", { name: "Replay position" }).inputValue(),
     "0",
   );
-  for (const width of [320, 360, 390, 430, 768, 820, 1024, 1280, 1440]) {
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("button", { name: "Go live", exact: true }).click();
+  await page.getByRole("button", { name: "Replay over", exact: true }).click();
+  await page.getByRole("button", { name: "Go live", exact: true }).click();
+  for (const width of [
+    320, 360, 390, 430, 768, 820, 841, 920, 1024, 1151, 1280, 1440,
+  ]) {
     await page.setViewportSize({ width, height: 850 });
     const nav = page.getByRole("navigation", {
       name: width <= 840 ? "Mobile navigation" : "Main navigation",
@@ -255,6 +263,14 @@ try {
       await page
         .getByRole("heading", { name, exact: true, level: 1 })
         .waitFor();
+      const content = {
+        "Match centre": ".feed",
+        Fixtures: ".fixture-row",
+        Replay: ".replay-controls",
+        Predictions: ".picks-grid",
+        "Fan chat": ".chat",
+      };
+      await page.locator(content[name]).first().waitFor();
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth - innerWidth,
@@ -265,7 +281,7 @@ try {
     }
   }
   console.log(
-    "API adapter passed: socket replay, delayed Ask, voice review, bearer authorization, moderation feedback, fixtures, over jumps, and all five pages at nine viewport widths.",
+    "API adapter passed: socket replay, delayed Ask, voice review, bearer authorization, moderation feedback, fixtures, replay controls, and all five pages at twelve viewport widths.",
   );
 } finally {
   await browser.close();

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState, useRef } from "react";
 import {
   Activity,
   ArrowRight,
-  ArrowUpRight,
   AudioLines,
   Bell,
   CalendarDays,
@@ -104,7 +103,46 @@ function Chip({ b }) {
     </span>
   );
 }
-function Broadcast({ view, sync, live, toggle, step, head, room, tools }) {
+function OverOverview({ group, ball, explain }) {
+  const deliveries = group.filter((row) => row.over === ball.over);
+  const runs = deliveries.reduce((total, row) => total + row.totalRuns, 0);
+  return (
+    <section className="card over-overview">
+      <div className="cardtitle">
+        <Activity size={19} />
+        <h2>Over {ball.over}</h2>
+        <b>
+          {runs} {runs === 1 ? "run" : "runs"}
+        </b>
+      </div>
+      <div className="over-deliveries">
+        {deliveries.map((row) => (
+          <button
+            key={row.seq}
+            onClick={() => explain(row.seq)}
+            aria-label={"Explain ball " + row.label}
+          >
+            <Chip b={row} />
+            <small>{row.label}</small>
+          </button>
+        ))}
+      </div>
+      <p>{ball.commentary || "Commentary pending."}</p>
+    </section>
+  );
+}
+
+function Broadcast({
+  view,
+  sync,
+  live,
+  toggle,
+  step,
+  head,
+  room,
+  tools,
+  replay,
+}) {
   return (
     <section className="broadcast">
       <div className="wave" aria-hidden="true">
@@ -122,11 +160,11 @@ function Broadcast({ view, sync, live, toggle, step, head, room, tools }) {
       <p>
         {view
           ? "Your score follows your viewing position."
-          : "Sync the score to your stream. See each ball when you see it on screen."}
+          : "Match the score to the ball you see on your stream."}
       </p>
       {room ? (
         <div className="bcontrols">
-          {room.host && (
+          {room.host && !replay && (
             <button disabled={view.seq >= head} onClick={step}>
               <SkipForward size={15} /> Next ball
             </button>
@@ -135,6 +173,10 @@ function Broadcast({ view, sync, live, toggle, step, head, room, tools }) {
             <Users size={16} /> Room chat
           </button>
         </div>
+      ) : view && replay ? (
+        <button className="syncBtn" onClick={sync}>
+          <RadioTower size={16} /> Re-sync broadcast <ArrowRight size={16} />
+        </button>
       ) : view ? (
         <>
           <div className="bcontrols">
@@ -159,9 +201,11 @@ function Broadcast({ view, sync, live, toggle, step, head, room, tools }) {
         </button>
       )}
       <div className="broadcast-tools">
-        <button onClick={tools.timeline}>
-          <History size={15} /> Replay timeline
-        </button>
+        {!replay && (
+          <button onClick={tools.timeline}>
+            <History size={15} /> Replay timeline
+          </button>
+        )}
         {apiMode && !room && (
           <button onClick={tools.room}>
             <Users size={15} /> Watch room
@@ -295,7 +339,7 @@ function Hero({ b, view, group, firstInnings, providerStatus }) {
 }
 function Feed({ rows, explain, paused, toggle }) {
   const [filter, setFilter] = useState("All balls"),
-    [count, setCount] = useState(8);
+    [count, setCount] = useState(6);
   const filtered = rows
     .filter(
       (b) =>
@@ -318,7 +362,7 @@ function Feed({ rows, explain, paused, toggle }) {
             value={filter}
             onChange={(e) => {
               setFilter(e.target.value);
-              setCount(8);
+              setCount(6);
             }}
           >
             {["All balls", "Boundaries", "Wickets"].map((x) => (
@@ -371,7 +415,7 @@ function Feed({ rows, explain, paused, toggle }) {
         <p className="empty">No matching deliveries in this innings.</p>
       )}
       {filtered.length > count && (
-        <button className="more" onClick={() => setCount(count + 8)}>
+        <button className="more" onClick={() => setCount(count + 6)}>
           Earlier deliveries <ChevronDown size={16} />
         </button>
       )}
@@ -770,7 +814,11 @@ function MatchCentre({ matches, webSession }) {
             <div>
               <h1>{page}</h1>
             </div>
-            {!fixturesPage && (
+            {fixturesPage ? (
+              <span className="status">
+                <CalendarDays size={15} /> T20 fixtures
+              </span>
+            ) : (
               <span
                 className={
                   "status " + (status !== "Connected" ? "warning" : "")
@@ -891,7 +939,12 @@ function MatchCentre({ matches, webSession }) {
                 </button>
               </div>
             )}
-            <div className="layout">
+            <div
+              className={
+                "layout" +
+                (page === "Predictions" && !view ? " picks-layout" : "")
+              }
+            >
               <div className="leftcol">
                 {page === "Match centre" ? (
                   <>
@@ -999,6 +1052,14 @@ function MatchCentre({ matches, webSession }) {
                       canSeek={!watch.code || !!watch.room?.host}
                       onSeek={seek}
                       showOverJump
+                      live={live}
+                      paused={view?.paused}
+                      toggle={
+                        watch.code
+                          ? undefined
+                          : () => setView({ ...view, paused: !view.paused })
+                      }
+                      synced={!!view}
                     />
                   </section>
                 ) : view ? (
@@ -1006,54 +1067,53 @@ function MatchCentre({ matches, webSession }) {
                 ) : page === "Predictions" ? (
                   <Predict {...predictor} large />
                 ) : (
-                  <Chat
-                    user={user}
-                    login={() => setModal("auth")}
-                    online={status === "Connected"}
-                    event={event}
-                  />
+                  <>
+                    <Chat
+                      user={user}
+                      login={() => setModal("auth")}
+                      online={status === "Connected"}
+                      event={event}
+                    />
+                    <OverOverview group={group} ball={b} explain={explain} />
+                  </>
                 )}
               </div>
-              <aside>
-                <Broadcast
-                  view={view}
-                  head={watch.code ? lastInRound : head}
-                  room={watch.room}
-                  sync={sync}
-                  live={live}
-                  tools={{
-                    timeline: () => setModal("timeline"),
-                    room: () => setModal("room"),
-                    alerts: () => setModal("alerts"),
-                  }}
-                  toggle={() => setView((v) => ({ ...v, paused: !v.paused }))}
-                  step={() =>
-                    seek(Math.min(watch.code ? lastInRound : head, seq + 1))
-                  }
-                />
-                {page !== "Predictions" &&
-                  page !== "Replay" &&
-                  (view ? (
-                    <section className="card compact">
-                      <LockLabel />
-                      <p>
-                        Live picks and standings are hidden while you're synced.
-                      </p>
-                    </section>
-                  ) : (
-                    <Predict {...predictor} />
-                  ))}
-                <button className="askcard" onClick={() => ask()}>
-                  <span className="tile purple">
-                    <Sparkles size={21} />
-                  </span>
-                  <span>
-                    <b>Ask the match</b>
-                    <small>Explore the deliveries</small>
-                  </span>
-                  <ArrowUpRight size={17} />
-                </button>
-              </aside>
+              {page === "Predictions" && !view ? null : (
+                <aside>
+                  <Broadcast
+                    replay={page === "Replay"}
+                    view={view}
+                    head={watch.code ? lastInRound : head}
+                    room={watch.room}
+                    sync={sync}
+                    live={live}
+                    tools={{
+                      timeline: () => setModal("timeline"),
+                      room: () => setModal("room"),
+                      alerts: () => setModal("alerts"),
+                    }}
+                    toggle={() => setView((v) => ({ ...v, paused: !v.paused }))}
+                    step={() =>
+                      seek(Math.min(watch.code ? lastInRound : head, seq + 1))
+                    }
+                  />
+                  {page !== "Predictions" &&
+                    (view ? (
+                      <section className="card compact">
+                        <LockLabel />
+                        <p>
+                          Live picks and standings are hidden while you're
+                          synced.
+                        </p>
+                      </section>
+                    ) : (
+                      <Predict {...predictor} />
+                    ))}
+                  {page === "Replay" && (
+                    <OverOverview group={group} ball={b} explain={explain} />
+                  )}
+                </aside>
+              )}
             </div>
           </>
         ) : (
@@ -1086,14 +1146,6 @@ function MatchCentre({ matches, webSession }) {
             )}
           </section>
         )}
-        <footer>
-          <span>
-            <img src="/mark.svg" alt="" /> Krikbuzz Live
-          </span>
-          <small>
-            {apiMode ? "Connected match service" : "Local match simulator"}
-          </small>
-        </footer>
       </main>
       <nav className="mobilenav" aria-label="Mobile navigation">
         {navLinks(true)}

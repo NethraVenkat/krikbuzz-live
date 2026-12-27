@@ -12,6 +12,7 @@ import {
   Check,
   FastForward,
   Mic,
+  ChartNoAxesColumn,
 } from "lucide-react";
 import {
   batters,
@@ -619,13 +620,13 @@ export function Predict({
     : [...points]
         .sort((a, b) => b[1] - a[1])
         .map(([name, points]) => ({ name, points }));
-  return (
+  const picker = (
     <section className="card prediction">
       <div className="cardtitle">
         <span className="tile amber">
           <Trophy size={19} />
         </span>
-        <h2>Over predictor</h2>
+        <h2>{large ? "Make your prediction" : "Over predictor"}</h2>
       </div>
       {!available ? (
         <p className="muted">
@@ -669,43 +670,128 @@ export function Predict({
         </>
       )}
       {error && <p role="alert">{error}</p>}
-      {large && (
-        <>
-          {receipts.length > 0 && (
-            <>
-              <h3>Your predictions</h3>
-              {receipts
-                .slice()
-                .reverse()
-                .map((p) => (
-                  <div className="rank" key={p.innings + "-" + p.over}>
-                    <span>
-                      Over {p.over} · Picked {p.bucket}
-                    </span>
-                    <b>{p.result}</b>
-                  </div>
-                ))}
-            </>
-          )}
-          <h3>Leaderboard</h3>
-          {ranks.length ? (
-            ranks.map((x, i) => (
-              <div className="rank" key={x.name}>
-                {i + 1}. {x.name}
-                <b>{x.points} pts</b>
-              </div>
-            ))
-          ) : (
+    </section>
+  );
+  if (!large) return picker;
+  const recent = new Map();
+  let completed;
+  for (const delivery of balls) {
+    if (delivery.innings !== ball.innings) continue;
+    recent.set(
+      delivery.over,
+      (recent.get(delivery.over) ?? 0) + delivery.totalRuns,
+    );
+    if (delivery.legal && delivery.scoreAfter.legalBalls % 6 === 0)
+      completed = delivery.over;
+  }
+  return (
+    <div className="picks-grid">
+      <div className="picks-column">
+        {picker}
+        <section className="card match-stats">
+          <h2>Match at a glance</h2>
+          <div className="fan-stat-grid">
+            <div>
+              <span>{ball.target ? "Target" : "Runs"}</span>
+              <strong>{ball.target || ball.scoreAfter.runs}</strong>
+            </div>
+            <div>
+              <span>{ball.target ? "Runs needed" : "Wickets"}</span>
+              <strong>
+                {ball.target
+                  ? Math.max(0, ball.target - ball.scoreAfter.runs)
+                  : ball.scoreAfter.wickets}
+              </strong>
+            </div>
+            <div>
+              <span>Balls left</span>
+              <strong>{Math.max(0, 120 - ball.scoreAfter.legalBalls)}</strong>
+            </div>
+          </div>
+          <h3>Recent overs</h3>
+          <div className="over-totals">
+            {[...recent].slice(-6).map(([over, runs]) => (
+              <span key={over}>
+                Over {over}
+                <b>{runs} runs</b>
+              </span>
+            ))}
+          </div>
+        </section>
+        {receipts.length > 0 && (
+          <section className="card">
+            <h2>Your predictions</h2>
+            {receipts
+              .slice()
+              .reverse()
+              .map((p) => (
+                <div className="rank" key={p.innings + "-" + p.over}>
+                  <span>
+                    Over {p.over} · Picked {p.bucket}
+                  </span>
+                  <b>{p.result}</b>
+                </div>
+              ))}
+          </section>
+        )}
+      </div>
+      <section className="card standings">
+        <div className="cardtitle">
+          <span className="tile">
+            <ChartNoAxesColumn size={20} />
+          </span>
+          <h2>Leaderboard</h2>
+        </div>
+        {ranks.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Fan</th>
+                <th>Points</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ranks.map((x, i) => (
+                <tr key={i}>
+                  <td>
+                    <b>{i + 1}</b>
+                  </td>
+                  <td>{x.name}</td>
+                  <td>{x.points}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <>
             <p className="muted">
               Standings appear when a predicted over finishes.
             </p>
-          )}
-        </>
-      )}
-    </section>
+            {completed && (
+              <div className="points-example">
+                <h3>How over {completed} would score</h3>
+                <p>
+                  {recent.get(completed)} runs · Winning bucket{" "}
+                  {bucket(recent.get(completed)).replace("-", "–")}
+                </p>
+                {buckets.map((pick) => (
+                  <div className="rank" key={pick}>
+                    <span>{pick.replace("-", "–")} runs</span>
+                    <b>+{award(pick, bucket(recent.get(completed)))} pts</b>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        <p className="scoring-rule">Exact bucket +10 · Adjacent bucket +3</p>
+      </section>
+    </div>
   );
 }
 export function Chat({ user, login, event, online }) {
+  const log = useRef(null);
   const [items, setItems] = useState(() =>
       apiMode ? [] : read(prefix + "chat", []),
     ),
@@ -727,6 +813,9 @@ export function Chat({ user, login, event, online }) {
       active = false;
     };
   }, [event?.type === "chat" ? event : null, online]);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [items.at(-1)?.id]);
   async function send(e) {
     e.preventDefault();
     if (!draft.trim() || busy) return;
@@ -778,20 +867,26 @@ export function Chat({ user, login, event, online }) {
     <section className="card chat">
       <div className="cardtitle">
         <MessageCircle size={22} />
-        <h2>Fan chat</h2>
+        <h2>{online ? "Live chat" : "Fan chat"}</h2>
+        <span className="chat-count">
+          {items.length} {items.length === 1 ? "message" : "messages"}
+        </span>
       </div>
-      <p className="muted">
-        {apiMode
-          ? "Join the match conversation."
-          : "Local demo conversation · visible in this browser."}
-      </p>
-      <div className="chatlog">
+      <div className="chatlog" ref={log} role="log" aria-label="Fan messages">
         {items.length ? (
           items.map((m) => (
             <div className="chatitem" key={m.id}>
               <span className="avatar">{(m.name ?? "Fan")[0]}</span>
               <div>
                 <b>{m.name ?? "Fan"}</b>
+                {m.time && (
+                  <time>
+                    {new Date(m.time).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                )}
                 <p>{m.text}</p>
               </div>
             </div>
@@ -808,7 +903,7 @@ export function Chat({ user, login, event, online }) {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={400}
-          placeholder="Write a message…"
+          placeholder="Type a message…"
           aria-label="Chat message"
         />
         <button
@@ -816,7 +911,7 @@ export function Chat({ user, login, event, online }) {
           disabled={busy || !online || !draft.trim()}
           aria-label="Send message"
         >
-          <Send size={16} />
+          <Send size={16} /> Send
         </button>
       </form>
       {err && <p role="alert">{err}</p>}

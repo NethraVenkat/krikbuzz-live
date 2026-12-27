@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleHelp,
   Link2,
+  Pause,
   Play,
   Radio,
   Star,
@@ -28,7 +29,17 @@ function Action({ icon: Icon, children, ...props }) {
   );
 }
 
-export function ReplayTimeline({ rows, seq, onSeek, canSeek, showOverJump }) {
+export function ReplayTimeline({
+  rows,
+  seq,
+  onSeek,
+  canSeek,
+  showOverJump,
+  live,
+  paused,
+  toggle,
+  synced,
+}) {
   if (!rows.length)
     return (
       <p className="muted">Deliveries will appear here when play starts.</p>
@@ -48,12 +59,20 @@ export function ReplayTimeline({ rows, seq, onSeek, canSeek, showOverJump }) {
       )
     : [];
   return (
-    <div className="stack">
+    <div className={showOverJump ? "stack replay-controls" : "stack"}>
       <div className="replay-score">
         <span>
           Innings {current.innings} · Ball {current.label}
         </span>
         <strong>{scoreText(current.scoreAfter)}</strong>
+        {showOverJump && (
+          <div className="replay-event">
+            <h3>
+              {current.bowler} to {current.striker}
+            </h3>
+            <p>{current.commentary || "Commentary pending."}</p>
+          </div>
+        )}
       </div>
       <label>
         Replay position
@@ -91,6 +110,35 @@ export function ReplayTimeline({ rows, seq, onSeek, canSeek, showOverJump }) {
         </label>
       )}
       <div className="fan-buttons">
+        {showOverJump && toggle && (
+          <button
+            className="fan-action"
+            disabled={!canSeek || rows.length < 2}
+            onClick={() => {
+              if (selected === rows.length - 1) {
+                const start = overStarts.at(-1);
+                onSeek(
+                  start.seq === current.seq
+                    ? rows[selected - 1].seq
+                    : start.seq,
+                );
+              } else {
+                toggle();
+              }
+            }}
+          >
+            {synced && !paused && selected < rows.length - 1 ? (
+              <Pause size={16} />
+            ) : (
+              <Play size={16} />
+            )}
+            {selected === rows.length - 1
+              ? "Replay over"
+              : synced && !paused
+                ? "Pause"
+                : "Play"}
+          </button>
+        )}
         <button
           className="fan-action"
           disabled={!canSeek || selected === 0}
@@ -105,10 +153,16 @@ export function ReplayTimeline({ rows, seq, onSeek, canSeek, showOverJump }) {
         >
           Next ball
         </button>
+        {showOverJump && synced && (
+          <button className="fan-action" onClick={live}>
+            <Radio size={16} /> Go live
+          </button>
+        )}
       </div>
       {!canSeek && (
         <p className="muted">Your room host controls the scorecard.</p>
       )}
+      {showOverJump && <h3>Key moments</h3>}
       <div className="fan-scroll" aria-label="Replay markers">
         {marks.length ? (
           marks.map(({ ball, tags }) => (
@@ -126,6 +180,7 @@ export function ReplayTimeline({ rows, seq, onSeek, canSeek, showOverJump }) {
                   Innings {ball.innings} · Ball {ball.label}
                 </small>
               </span>
+              {showOverJump && <b>{scoreText(ball.scoreAfter)}</b>}
             </button>
           ))
         ) : (
@@ -412,35 +467,37 @@ export function MatchCalendar({ liveMatch, fullPage = false }) {
       {calendar.status === "stale" && (
         <p className="muted">Showing the last available fixture list.</p>
       )}
-      <div className="seg" aria-label="Calendar view">
-        {(fullPage
-          ? ["Upcoming", "Results", "Saved"]
-          : ["Upcoming", "Results"]
-        ).map((item) => (
-          <button
-            key={item}
-            className={filter === item ? "chosen" : ""}
-            aria-pressed={filter === item}
-            onClick={() => {
-              setFilter(item);
-              setOpened(null);
-            }}
-          >
-            {item}
-          </button>
-        ))}
+      <div className="fixture-tools">
+        <div className="seg" aria-label="Calendar view">
+          {(fullPage
+            ? ["Upcoming", "Results", "Saved"]
+            : ["Upcoming", "Results"]
+          ).map((item) => (
+            <button
+              key={item}
+              className={filter === item ? "chosen" : ""}
+              aria-pressed={filter === item}
+              onClick={() => {
+                setFilter(item);
+                setOpened(null);
+              }}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+        {fullPage && (
+          <label>
+            <input
+              type="search"
+              aria-label="Search fixtures"
+              value={query}
+              placeholder="Search team, league or venue"
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+        )}
       </div>
-      {fullPage && (
-        <label>
-          Search fixtures
-          <input
-            type="search"
-            value={query}
-            placeholder="Team, league or venue"
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-      )}
       <div
         className={
           fullPage ? "calendar-results" : "fan-scroll calendar-results"
@@ -448,13 +505,29 @@ export function MatchCalendar({ liveMatch, fullPage = false }) {
       >
         {results.map((fixture) => (
           <article className="fixture-row" key={fixture.id}>
-            <p className="muted">
-              {fixture.league} · {kickoff(fixture.startsAt)}
-            </p>
-            <h3>
-              {fixture.home} vs {fixture.away}
-            </h3>
-            {fixture.venue && <p className="muted">{fixture.venue}</p>}
+            <div className="fixture-info">
+              <p className="muted">
+                {fixture.league} · {kickoff(fixture.startsAt)}
+              </p>
+              <h3>
+                {fixture.home} vs {fixture.away}
+              </h3>
+              {fixture.venue && <p className="muted">{fixture.venue}</p>}
+              {fullPage &&
+                fixture.status === "Finished" &&
+                fixture.innings?.length > 0 && (
+                  <p className="fixture-totals">
+                    {fixture.innings.map((inning, i) => (
+                      <span key={i}>
+                        {inning.team}{" "}
+                        <b>
+                          {inning.runs}/{inning.wickets}
+                        </b>
+                      </span>
+                    ))}
+                  </p>
+                )}
+            </div>
             {fullPage && (
               <div className="fan-buttons">
                 <button
