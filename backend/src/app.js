@@ -190,7 +190,7 @@ export async function buildApp(settings, options = {}) {
               ...broadcasterForFixture(fixture),
               finished: fixture.status === "Finished",
             };
-          })
+          }, settings.telecastEmbeds)
         : {
             provider: "sportmonks",
             configured: false,

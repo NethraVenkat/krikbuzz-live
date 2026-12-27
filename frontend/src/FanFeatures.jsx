@@ -39,6 +39,9 @@ export function ReplayTimeline({
   paused,
   toggle,
   synced,
+  playerUrl,
+  watchUrl,
+  watchLabel,
 }) {
   if (!rows.length)
     return (
@@ -71,7 +74,17 @@ export function ReplayTimeline({
   }
   return (
     <div className={showOverJump ? "stack replay-controls" : "stack"}>
-      <div className={"replay-score" + (showOverJump ? " replay-preview" : "")}>
+      {playerUrl ? (
+        <iframe
+          className="replay-live-player"
+          key={playerUrl}
+          src={playerUrl}
+          title="Official live cricket telecast"
+          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+        />
+      ) : <div className={"replay-score" + (showOverJump ? " replay-preview" : "")}>
         <span>
           Innings {current.innings} · Ball {current.label}
         </span>
@@ -94,7 +107,14 @@ export function ReplayTimeline({
             {playing ? <Pause size={26} /> : <Play size={26} />}
           </button>
         )}
-      </div>
+      </div>}
+      {watchUrl && (
+        <div className="replay-broadcaster">
+          <a className="telecast-link" href={watchUrl} target="_blank" rel="noopener noreferrer">
+            {watchLabel || "Open broadcaster"}
+          </a>
+        </div>
+      )}
       <label>
         Replay position
         <input

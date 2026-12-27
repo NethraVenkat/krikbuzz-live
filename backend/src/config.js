@@ -21,7 +21,8 @@ export function config(env = process.env) {
     redisUrl: env.REDIS_URL,
     sportmonksToken: env.SPORTMONKS_API_TOKEN,
     sportmonksFixture: env.SPORTMONKS_FIXTURE_ID,
-    telecasts: telecastLinks(env.LIVE_TELECAST_URLS),
+    telecasts: telecastLinks(env.LIVE_TELECAST_URLS, "LIVE_TELECAST_URLS"),
+    telecastEmbeds: telecastLinks(env.LIVE_TELECAST_EMBED_URLS, "LIVE_TELECAST_EMBED_URLS"),
     host: env.HOST || (dev ? "127.0.0.1" : "0.0.0.0"),
     port: Number(env.PORT || 3000),
     production,
@@ -53,7 +54,7 @@ export function config(env = process.env) {
   return settings;
 }
 
-function telecastLinks(value) {
+function telecastLinks(value, setting) {
   if (!value) return new Map();
   try {
     const links = JSON.parse(value);
@@ -70,6 +71,6 @@ function telecastLinks(value) {
       }),
     );
   } catch {
-    throw Error("LIVE_TELECAST_URLS must map numeric fixture IDs to public HTTPS broadcaster URLs.");
+    throw Error(setting + " must map numeric fixture IDs to public HTTPS broadcaster URLs.");
   }
 }

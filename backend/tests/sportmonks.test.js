@@ -52,6 +52,13 @@ test("BBL broadcaster links are available before play and completed matches have
   assert.equal((await readiness(false)).telecast.url, broadcaster.url);
   assert.equal((await readiness(true)).telecast, undefined);
   assert.equal((await readiness(true)).broadcaster.url, broadcaster.url);
+  const embedUrl = "https://broadcaster.example/embed/70811";
+  const embeds = new Map([[fixture.id, embedUrl]]);
+  const playerReadiness = (finished) => SportmonksStore.prototype.readiness.call(
+    store, new Map(), async () => ({ ...broadcaster, finished }), embeds,
+  );
+  assert.deepEqual((await playerReadiness(false)).player, { url: embedUrl, roundId: 1 });
+  assert.equal((await playerReadiness(true)).player, undefined);
 });
 
 export function fixture(count = 7) {

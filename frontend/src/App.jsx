@@ -716,6 +716,11 @@ function MatchCentre({ matches, webSession }) {
     b?.source === "sportmonks" && feed?.broadcaster?.roundId === b.roundId
       ? feed.broadcaster
       : undefined;
+  const replayPlayer =
+    b?.source === "sportmonks" && !view && providerStatus === "live" &&
+    feed?.player?.roundId === b.roundId
+      ? feed.player.url
+      : undefined;
   useEffect(() => save(prefix + "view", ownView), [ownView]);
   const needsReplay = apiMode && !!view?.seq && !b;
   useEffect(() => {
@@ -1140,6 +1145,9 @@ function MatchCentre({ matches, webSession }) {
                       canSeek={!watch.code || !!watch.room?.host}
                       onSeek={seek}
                       showOverJump
+                      playerUrl={replayPlayer}
+                      watchUrl={telecast || broadcaster?.url}
+                      watchLabel={telecast ? "Watch live on broadcaster" : broadcaster?.label ? "Open " + broadcaster.label : undefined}
                       live={live}
                       paused={view?.paused}
                       toggle={

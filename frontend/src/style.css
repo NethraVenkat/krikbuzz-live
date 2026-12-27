@@ -2815,6 +2815,17 @@ button svg {
 .replay-page .replay-controls {
   margin-top: 0;
 }
+.replay-live-player {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 14px;
+  background: #061c20;
+}
+.replay-broadcaster {
+  display: flex;
+  justify-content: flex-end;
+}
 .replay-controls .replay-preview {
   border-radius: 14px;
 }

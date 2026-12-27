@@ -234,7 +234,7 @@ export class SportmonksStore extends MatchStore {
       openTarget: h.sourceStatus === "live" ? this.target(b) : null,
     };
   }
-  async readiness(telecasts, scheduleBroadcaster) {
+  async readiness(telecasts, scheduleBroadcaster, telecastEmbeds) {
     const h = await this.head();
     const checkedAt = h.feedCheckedAt || h.checkedAt || null;
     const state = h.feedReason || (h.seq ? h.sourceStatus || "waiting" : "waiting");
@@ -246,12 +246,14 @@ export class SportmonksStore extends MatchStore {
       : scheduled;
     const live = state === "live" && checkedAt && !scheduled?.finished &&
       Date.now() - Number(new Date(checkedAt)) <= 60_000;
+    const embedUrl = telecastEmbeds?.get(fixtureId);
     return {
       provider: "sportmonks",
       configured: true,
       state,
       checkedAt,
       ...(broadcaster?.url && live && { telecast: { url: broadcaster.url, roundId: h.liveRound || 1 } }),
+      ...(embedUrl && live && { player: { url: embedUrl, roundId: h.liveRound || 1 } }),
       ...(broadcaster?.url && scheduleBroadcaster && {
         broadcaster: { url: broadcaster.url, label: broadcaster.label, roundId: h.liveRound || 1 },
       }),
