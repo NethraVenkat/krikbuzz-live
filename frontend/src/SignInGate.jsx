@@ -12,7 +12,7 @@ import {
   signOut,
   updateProfile,
 } from "firebase/auth";
-import { Github } from "lucide-react";
+import { ArrowRight, Github } from "lucide-react";
 import { api, setSessionRefresh, setToken } from "./transport.js";
 import { read, save } from "./match.js";
 
@@ -249,7 +249,9 @@ export default function SignInGate({ children }) {
         <section className="signin-intro" aria-labelledby="signin-brand">
           <div className="signin-brand">
             <img src="/mark.svg" width="48" height="48" alt="" />
-            <h1 id="signin-brand">Krikbuzz Live</h1>
+            <h1 id="signin-brand">
+              Krikbuzz <span>Live</span>
+            </h1>
           </div>
           <p>
             Follow cricket ball by ball, predict the next over, and chat with
@@ -271,7 +273,7 @@ export default function SignInGate({ children }) {
                 <div className="social-signin">
                   {methods.includes("google.com") && (
                     <button
-                      className="google-button"
+                      className="signin-provider"
                       onClick={() => loginWithProvider("google.com")}
                       disabled={checking || busy}
                     >
@@ -280,7 +282,7 @@ export default function SignInGate({ children }) {
                   )}
                   {methods.includes("github.com") && (
                     <button
-                      className="google-button"
+                      className="signin-provider"
                       onClick={() => loginWithProvider("github.com")}
                       disabled={checking || busy}
                     >
@@ -290,7 +292,7 @@ export default function SignInGate({ children }) {
                   )}
                   {methods.includes("microsoft.com") && (
                     <button
-                      className="google-button"
+                      className="signin-provider"
                       onClick={() => loginWithProvider("microsoft.com")}
                       disabled={checking || busy}
                     >
@@ -332,9 +334,18 @@ export default function SignInGate({ children }) {
                     />
                   </label>
                   {mode !== "reset" && (
-                    <label>
-                      Password
+                    <div className="signin-password">
+                      <label htmlFor="signin-password">Password</label>
+                      {mode === "login" && (
+                        <button
+                          type="button"
+                          onClick={() => changeMode("reset")}
+                        >
+                          Forgot password?
+                        </button>
+                      )}
                       <input
+                        id="signin-password"
                         name="password"
                         type="password"
                         autoComplete={
@@ -346,7 +357,7 @@ export default function SignInGate({ children }) {
                         maxLength={256}
                         required
                       />
-                    </label>
+                    </div>
                   )}
                   <button type="submit" className="signin-submit">
                     {busy
@@ -356,22 +367,15 @@ export default function SignInGate({ children }) {
                         : mode === "reset"
                           ? "Send reset link"
                           : "Sign in"}
+                    <ArrowRight size={17} aria-hidden="true" />
                   </button>
                 </fieldset>
               </form>
               <div className="signin-links">
                 {mode === "login" ? (
-                  <>
-                    <button
-                      onClick={() => changeMode("create")}
-                      disabled={busy}
-                    >
-                      Create an account
-                    </button>
-                    <button onClick={() => changeMode("reset")} disabled={busy}>
-                      Forgot password?
-                    </button>
-                  </>
+                  <button onClick={() => changeMode("create")} disabled={busy}>
+                    Create an account
+                  </button>
                 ) : (
                   <button onClick={() => changeMode("login")} disabled={busy}>
                     Back to sign in
@@ -383,7 +387,7 @@ export default function SignInGate({ children }) {
             <p role="status">Connecting to sign-in…</p>
           ) : (
             <button
-              className="google-button"
+              className="signin-provider"
               onClick={() => setAttempt((value) => value + 1)}
             >
               Retry sign-in
