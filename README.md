@@ -19,6 +19,8 @@ The server polls Sportmonks every 3.5 seconds during normal operation. If the fi
 
 `GET /api/feed-status` displays the provider readiness without exposing credentials. Check it after deploying to see whether the service is waiting for coverage or whether Sportmonks rejected the token or plan.
 
+Set `LIVE_TELECAST_URLS` on the backend to a JSON object mapping Sportmonks fixture IDs to official public HTTPS broadcaster watch pages. For example, `{"12345":"https://broadcaster.example/matches/12345"}`. The app checks for a link every ten seconds and shows it while the configured fixture is verified live. Fans open the broadcast on the broadcaster’s site and can sync the scoreboard from My Broadcast.
+
 This adapter supports ordinary two-innings T20 fixtures. It applies verified attribution and runs corrections in place, updates the cumulative score and target, and regrades affected completed overs. The delivery identity, legal-ball count, and wickets must agree. Revised targets and super overs require separate scoring logic. The last verified score remains visible while the feed is delayed.
 
 ## Run locally

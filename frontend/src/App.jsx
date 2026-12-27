@@ -24,6 +24,7 @@ import {
   Zap,
   CircleHelp,
   History,
+  TvMinimalPlay,
 } from "lucide-react";
 import {
   batters,
@@ -69,6 +70,7 @@ import {
 import { useWatchRoom } from "./useWatchRoom.js";
 import { notifyLiveWicket } from "./wicket-alerts.js";
 import SignInGate, { StartupScreen } from "./SignInGate.jsx";
+import FixturesPage from "./FixturesPage.jsx";
 
 const nav = [
   ["Match centre", Activity, "", "Match"],
@@ -151,26 +153,46 @@ function Broadcast({
   room,
   tools,
   replay,
+  watchPage,
+  telecast,
 }) {
   return (
     <section className="broadcast">
-      <div className="wave" aria-hidden="true">
+      {!watchPage && <div className="wave" aria-hidden="true">
         {Array.from({ length: 33 }, (_, i) => (
           <i
             key={i}
             style={{ height: 8 + Math.abs(Math.sin(i * 1.13)) * 44 + "px" }}
           />
         ))}
-      </div>
-      <span className="radioTile">
-        <Radio size={24} />
-      </span>
-      <h2>My Broadcast</h2>
-      <p>
+      </div>}
+      {watchPage ? (
+        <div className="watch-heading">
+          <TvMinimalPlay size={23} aria-hidden="true" />
+          <h2>Watch room</h2>
+          {telecast && <span className="pill"><i /> Live</span>}
+        </div>
+      ) : (
+        <>
+          <span className="radioTile"><Radio size={24} /></span>
+          <h2>My Broadcast</h2>
+        </>
+      )}
+      {watchPage ? (
+        <div className="watch-preview">
+          <img src="/cricket-replay.jpg" alt="" />
+          <div className="watch-preview-caption">
+            {telecast ? <TelecastLink url={telecast} /> : "Telecast unavailable"}
+          </div>
+        </div>
+      ) : <p>
         {view
           ? "Your score follows your viewing position."
           : "Sync the score to your stream. See each ball when you see it on screen."}
-      </p>
+      </p>}
+      {telecast && !watchPage && (
+        <div className="broadcast-telecast"><TelecastLink url={telecast} /></div>
+      )}
       {room ? (
         <div className="bcontrols">
           {room.host && !replay && (
@@ -227,7 +249,17 @@ function Broadcast({
     </section>
   );
 }
-function Hero({ b, view, group, firstInnings, providerStatus }) {
+
+function TelecastLink({ url }) {
+  return (
+    <a className="telecast-link" href={url} target="_blank" rel="noopener noreferrer">
+      <TvMinimalPlay size={16} aria-hidden="true" />
+      Watch live telecast
+    </a>
+  );
+}
+
+function Hero({ b, view, group, firstInnings, providerStatus, page }) {
   const team = clubs[b.team],
     s = b.scoreAfter;
   const recent = group.filter((x) => x.over === b.over);
@@ -241,7 +273,7 @@ function Hero({ b, view, group, firstInnings, providerStatus }) {
     !view && providerStatus === "finished" && b.source === "sportmonks";
   const targetReached = b.target > 0 && s.runs >= b.target;
   return (
-    <section className="hero" aria-label="Match scoreboard">
+    <section className={"hero" + (page === "Replay" ? " replay-hero" : "")} aria-label="Match scoreboard">
       <div className="heroshade">
         <div className="herotop">
           <span className="pill">
@@ -525,37 +557,50 @@ const feedMessages = {
   stale: "The live cricket provider is temporarily delayed.",
 };
 
-function LiveFeedNotice({ enabled }) {
+function useLiveFeedStatus() {
   const [feed, setFeed] = useState(null);
   useEffect(() => {
-    if (!enabled) return;
+    if (!apiMode) return;
+    let active = true;
     let controller;
     const refresh = async () => {
       if (controller || !navigator.onLine || document.hidden) return;
       controller = new AbortController();
       try {
-        setFeed(await api("feed-status", { signal: controller.signal }));
+        const next = await api("feed-status", { signal: controller.signal });
+        if (active) setFeed(next);
       } catch {
-        // Keep the last known provider state during a connection interruption.
+        if (active) setFeed(null);
       } finally {
         controller = undefined;
       }
     };
+    const offline = () => setFeed(null);
     refresh();
-    const timer = setInterval(refresh, 30000);
+    const timer = setInterval(refresh, 10000);
     window.addEventListener("online", refresh);
+    window.addEventListener("offline", offline);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
+      active = false;
       controller?.abort();
       clearInterval(timer);
       window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", offline);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [enabled]);
-  if (!enabled || !feed) return null;
+  }, []);
+  return feed;
+}
+
+function LiveFeedNotice({ feed }) {
+  if (!feed) return null;
   if (feed.state === "live" || feed.state === "finished")
     return (
       <div className="notice" role="status">
         <Radio size={16} />{" "}
         <a href="?match=live">Open the real match scorecard</a>
+        {feed.telecast && <TelecastLink url={feed.telecast.url} />}
       </div>
     );
   if (
@@ -644,9 +689,17 @@ function MatchCentre({ matches, webSession }) {
   const seq = view?.seq ?? head;
   const liveMetadata = matches.find((m) => m.id === "live");
   const providerStatus = sourceStatus || liveMetadata?.status;
+  const feed = useLiveFeedStatus();
   const balls = useMemo(() => viewedHistory(history, seq), [seq, history]),
     b = balls.at(-1),
     group = b ? balls.filter((x) => x.innings === b.innings) : [];
+  const telecast =
+    b?.source === "sportmonks" &&
+    providerStatus === "live" &&
+    feed?.telecast &&
+    feed.telecast.roundId === b.roundId
+      ? feed.telecast.url
+      : undefined;
   useEffect(() => save(prefix + "view", ownView), [ownView]);
   const needsReplay = apiMode && !!view?.seq && !b;
   useEffect(() => {
@@ -717,9 +770,9 @@ function MatchCentre({ matches, webSession }) {
     setAnchor(n);
     setModal("explain");
   };
-  const seek = (n) => {
+  const seek = (n, { play = false } = {}) => {
     if (watch.code) watch.seek(n);
-    else setView({ seq: n, paused: true });
+    else setView({ seq: n, paused: !play });
     setFeedPause(null);
   };
   const startReplay = (n) => {
@@ -804,7 +857,7 @@ function MatchCentre({ matches, webSession }) {
       <a className="skip" href="#main">
         Skip to match
       </a>
-      <header>
+      <header className={fixturesPage ? "fixtures-header" : undefined}>
         <div className="headinner">
           <button
             className={styles.brand}
@@ -841,17 +894,11 @@ function MatchCentre({ matches, webSession }) {
           </div>
         </div>
       </header>
-      <main id="main">
-        <div className="match-directory">
-          <div className="pagetitle">
-            <div>
+      <main id="main" className={fixturesPage ? "fixtures-main" : undefined}>
+        {!fixturesPage && (
+          <div className="match-directory">
+            <div className="pagetitle">
               <h1>{page}</h1>
-            </div>
-            {fixturesPage ? (
-              <span className="status">
-                <CalendarDays size={15} /> T20 fixtures
-              </span>
-            ) : (
               <span
                 className={
                   "status " + (status !== "Connected" ? "warning" : "")
@@ -865,36 +912,36 @@ function MatchCentre({ matches, webSession }) {
                     : "Connected"
                   : status}
               </span>
+            </div>
+            {apiMode && (
+              <div className="source-strip">
+                <nav aria-label="Match source">
+                  {liveMetadata ? (
+                    <a
+                      href={matchUrl("live")}
+                      aria-current={matchId === "live" ? "true" : undefined}
+                    >
+                      <Trophy size={15} aria-hidden="true" /> Real match
+                    </a>
+                  ) : (
+                    <a href="?page=fixtures&schedule=real">
+                      <Trophy size={15} aria-hidden="true" /> Real fixtures
+                    </a>
+                  )}
+                  <a
+                    href={matchUrl("demo")}
+                    aria-current={matchId === "demo" ? "true" : undefined}
+                  >
+                    <Activity size={15} aria-hidden="true" /> Simulation
+                  </a>
+                </nav>
+                <span className="match-source" title={b?.matchName}>
+                  {matchId === "live" ? "Sportmonks" : "Simulated score"}
+                </span>
+              </div>
             )}
           </div>
-          {!fixturesPage && apiMode && (
-            <div className="source-strip">
-              <nav aria-label="Match source">
-                {liveMetadata ? (
-                  <a
-                    href={matchUrl("live")}
-                    aria-current={matchId === "live" ? "true" : undefined}
-                  >
-                    <Trophy size={15} aria-hidden="true" /> Real match
-                  </a>
-                ) : (
-                  <a href={pageUrl("fixtures")}>
-                    <Trophy size={15} aria-hidden="true" /> Real fixtures
-                  </a>
-                )}
-                <a
-                  href={matchUrl("demo")}
-                  aria-current={matchId === "demo" ? "true" : undefined}
-                >
-                  <Activity size={15} aria-hidden="true" /> Simulation
-                </a>
-              </nav>
-              <span className="match-source" title={b?.matchName}>
-                {matchId === "live" ? "Sportmonks" : "Simulated score"}
-              </span>
-            </div>
-          )}
-        </div>
+        )}
         {!fixturesPage && status !== "Connected" && (
           <div className="notice" role="status">
             <WifiOff size={16} />
@@ -902,22 +949,16 @@ function MatchCentre({ matches, webSession }) {
             {apiMode && <button onClick={reconnect}>Retry</button>}
           </div>
         )}
-        {!fixturesPage &&
-          b?.source === "sportmonks" &&
-          providerStatus === "stale" && (
-            <div className="notice" role="status">
-              Provider feed delayed · showing the last verified score.
-            </div>
-          )}
-        <LiveFeedNotice
-          enabled={
+        {(
             !fixturesPage &&
             apiMode &&
             !view &&
             status === "Connected" &&
             b?.matchId === "demo"
-          }
-        />
+          ) && <LiveFeedNotice feed={feed} />}
+        {fixturesPage && feed?.telecast && (
+          <div className="notice"><TelecastLink url={feed.telecast.url} /></div>
+        )}
         {!fixturesPage && watch.code && (
           <div className="notice watching-room" role="status">
             <Users size={16} />
@@ -930,9 +971,7 @@ function MatchCentre({ matches, webSession }) {
           </div>
         )}
         {fixturesPage ? (
-          <section className="card fixture-page" aria-label="Match calendar">
-            <MatchCalendar liveMatch={liveMetadata} fullPage />
-          </section>
+          <FixturesPage liveMatch={liveMetadata} />
         ) : b ? (
           <>
             <Hero
@@ -940,6 +979,7 @@ function MatchCentre({ matches, webSession }) {
               group={group}
               view={view}
               providerStatus={providerStatus}
+              page={page}
               firstInnings={
                 b.innings === 2
                   ? balls.findLast((ball) => ball.innings === 1)?.scoreAfter
@@ -976,7 +1016,9 @@ function MatchCentre({ matches, webSession }) {
               className={
                 "layout" +
                 (page === "Match centre" ? " centre-layout" : "") +
-                (page === "Predictions" && !view ? " picks-layout" : "")
+                (page === "Predictions" && !view ? " picks-layout" : "") +
+                (page === "Replay" ? " replay-layout" : "") +
+                (page === "Fan chat" ? " chat-layout" : "")
               }
             >
               <div className="leftcol">
@@ -1073,13 +1115,9 @@ function MatchCentre({ matches, webSession }) {
                   </>
                 ) : page === "Replay" ? (
                   <section
-                    className="card replay-page"
+                    className="replay-page"
                     aria-label="Replay controls"
                   >
-                    <div className="cardtitle">
-                      <History size={20} aria-hidden="true" />
-                      <h2>Replay timeline</h2>
-                    </div>
                     <ReplayTimeline
                       rows={timelineRows}
                       seq={seq}
@@ -1101,21 +1139,20 @@ function MatchCentre({ matches, webSession }) {
                 ) : page === "Predictions" ? (
                   <Predict {...predictor} large />
                 ) : (
-                  <>
-                    <Chat
-                      user={user}
-                      login={() => setModal("auth")}
-                      online={status === "Connected"}
-                      event={event}
-                    />
-                    <OverOverview group={group} ball={b} explain={explain} />
-                  </>
+                  <Chat
+                    user={user}
+                    login={() => setModal("auth")}
+                    online={status === "Connected"}
+                    event={event}
+                  />
                 )}
               </div>
               {page === "Predictions" && !view ? null : (
                 <aside>
                   <Broadcast
                     replay={page === "Replay"}
+                    watchPage={page === "Fan chat"}
+                    telecast={telecast}
                     view={view}
                     head={watch.code ? lastInRound : head}
                     room={watch.room}

@@ -23,6 +23,9 @@ export default defineConfig(({ mode }) => {
             "/index.html",
             "/mark.svg",
             "/stadium.jpg",
+            "/fixtures-stadium.jpg",
+            "/fixtures-artwork.jpg",
+            "/cricket-replay.jpg",
             "/manifest.webmanifest",
             ...Object.keys(bundle)
               .filter((x) => x.startsWith("assets/"))

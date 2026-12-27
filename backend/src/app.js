@@ -174,7 +174,7 @@ export async function buildApp(settings, options = {}) {
     app.get("/api/feed-status", async (_req, reply) => {
       reply.header("Cache-Control", "no-store");
       return live
-        ? live.readiness()
+        ? live.readiness(settings.telecasts)
         : {
             provider: "sportmonks",
             configured: false,

@@ -2580,36 +2580,6 @@ button svg {
 .replay-controls .moment:hover {
   background: #eff7e5;
 }
-.fixture-page .stack {
-  gap: 10px;
-}
-.fixture-tools {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.fixture-tools .seg {
-  margin: 0;
-}
-.fixture-tools .seg button {
-  padding: 8px 16px;
-  font-weight: 650;
-}
-.fixture-tools label {
-  flex: 1;
-  min-width: 0;
-}
-.fixture-tools input {
-  min-height: 40px;
-}
-.fixture-page .fixture-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 2px;
-  border-bottom: 0;
-  border-top: 1px solid var(--border);
-}
 .fixture-info {
   display: grid;
   gap: 4px;
@@ -2621,18 +2591,6 @@ button svg {
 .fixture-info .muted {
   font-size: 13px;
 }
-.fixture-totals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 14px;
-}
-.fixture-row .fan-action[aria-pressed="true"] {
-  background: #e3f9b3;
-}
-.fixture-row:has([aria-expanded]) .fan-buttons {
-  justify-self: end;
-}
 .fixture-row:has([aria-expanded]) > .fan-action {
   grid-column: 2;
   justify-self: end;
@@ -2640,9 +2598,6 @@ button svg {
 .fixture-row .archive-score,
 .fixture-row > p {
   grid-column: 1 / -1;
-}
-.fixture-page .calendar-results > p {
-  padding: 12px 0 2px;
 }
 .broadcast-tools button {
   flex: 1 0 auto;
@@ -2667,7 +2622,6 @@ button svg {
   .opponent span {
     margin-left: 0;
   }
-  .fixture-row:has([aria-expanded]) .fan-buttons,
   .fixture-row:has([aria-expanded]) > .fan-action {
     grid-column: 1;
     justify-self: start;
@@ -2701,14 +2655,6 @@ button svg {
   .broadcast-tools button {
     font-size: 11px;
   }
-  .fixture-tools .seg button {
-    flex: 1;
-    padding-inline: 10px;
-  }
-  .fixture-page .fixture-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 9px;
-  }
   .fixture-info h3 {
     font-size: 16px;
   }
@@ -2717,10 +2663,6 @@ button svg {
   .picks-grid,
   .replay-controls {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .fixture-tools {
-    display: grid;
-    gap: 8px;
   }
   .replay-controls .fan-buttons {
     gap: 6px;
@@ -2765,4 +2707,159 @@ button svg {
 .fan-scroll button:disabled {
   opacity: 0.8;
   cursor: default;
+}
+
+.telecast-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #103128;
+  font-weight: 700;
+  text-decoration: none;
+}
+.telecast-link:hover {
+  background: #e1ff9b;
+}
+.broadcast-telecast {
+  margin-top: 12px;
+}
+.watch-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.watch-heading h2 {
+  margin: 0;
+}
+.watch-heading > svg {
+  color: var(--accent);
+}
+.watch-heading .pill {
+  margin-left: auto;
+}
+.watch-preview {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  isolation: isolate;
+  margin-top: 12px;
+  min-height: 145px;
+  aspect-ratio: 2.2;
+  border-radius: 10px;
+  border: 1px solid #53776a;
+}
+.watch-preview img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 37%;
+  z-index: -1;
+}
+.watch-preview-caption {
+  align-self: end;
+  padding: 15px 10px 9px;
+  background: linear-gradient(transparent, #062324f5);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.replay-controls .replay-preview {
+  display: flex;
+  position: relative;
+  min-height: clamp(210px, 24vw, 375px);
+  align-content: end;
+  align-items: end;
+  padding-top: 72px;
+  background:
+    linear-gradient(0deg, #061c20 0%, #061c204a 34%, transparent 60%),
+    url("/cricket-replay.jpg") center 40% / cover;
+}
+.replay-toggle {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #edf9ee;
+  border-radius: 50%;
+  color: white;
+  background: #092327ce;
+}
+.replay-toggle:hover {
+  background: #153d35;
+}
+.replay-hero .herobottom,
+.replay-hero .players {
+  display: none;
+}
+.replay-hero .score strong {
+  font-size: clamp(42px, 4vw, 66px);
+}
+@media (min-width: 1000px) {
+  .layout.replay-layout {
+    grid-template-columns: minmax(0, 2.45fr) minmax(0, 1fr);
+  }
+  .layout.chat-layout {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+}
+
+.replay-page .replay-controls {
+  margin-top: 0;
+}
+.replay-controls .replay-preview {
+  border-radius: 14px;
+}
+.replay-deliveries .cardtitle {
+  margin-bottom: 9px;
+}
+.replay-delivery {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 3em minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 10px;
+  text-align: left;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+}
+.replay-delivery[aria-current="true"],
+.replay-delivery:hover {
+  background: #e5f8c9;
+}
+.replay-markers summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.replay-markers .fan-scroll {
+  margin-top: 8px;
+}
+@media (min-width: 1000px) {
+  .replay-hero .heroshade {
+    padding-block: 10px;
+  }
+  .replay-hero .heroteam {
+    margin-top: 5px;
+  }
+  .replay-hero .heroteam h2 {
+    font-size: clamp(26px, 1.9vw, 32px);
+  }
+  .replay-hero .shield {
+    width: 33px;
+    height: 33px;
+  }
+  .replay-hero .score strong {
+    font-size: clamp(48px, 4vw, 62px);
+  }
 }

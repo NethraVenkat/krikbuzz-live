@@ -234,13 +234,21 @@ export class SportmonksStore extends MatchStore {
       openTarget: h.sourceStatus === "live" ? this.target(b) : null,
     };
   }
-  async readiness() {
+  async readiness(telecasts) {
     const h = await this.head();
+    const checkedAt = h.feedCheckedAt || h.checkedAt || null;
+    const state = h.feedReason || (h.seq ? h.sourceStatus || "waiting" : "waiting");
+    const url =
+      state === "live" &&
+      checkedAt &&
+      Date.now() - Number(new Date(checkedAt)) <= 60_000 &&
+      telecasts?.get(String(h.fixtureId));
     return {
       provider: "sportmonks",
       configured: true,
-      state: h.feedReason || (h.seq ? h.sourceStatus || "waiting" : "waiting"),
-      checkedAt: h.feedCheckedAt || h.checkedAt || null,
+      state,
+      checkedAt,
+      ...(url && { telecast: { url, roundId: h.liveRound || 1 } }),
     };
   }
   target(b) {

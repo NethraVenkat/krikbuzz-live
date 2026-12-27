@@ -4,11 +4,11 @@ import {
   CalendarDays,
   ChevronRight,
   CircleHelp,
+  History,
   Link2,
   Pause,
   Play,
   Radio,
-  Star,
   Users,
 } from "lucide-react";
 import { api, apiMode } from "./transport.js";
@@ -58,9 +58,20 @@ export function ReplayTimeline({
           rows[i - 1].over !== ball.over,
       )
     : [];
+  const playing = synced && !paused && selected < rows.length - 1;
+  function toggleReplay() {
+    if (selected === rows.length - 1) {
+      const start = overStarts.at(-1);
+      onSeek(start.seq === current.seq ? rows[selected - 1].seq : start.seq, {
+        play: true,
+      });
+    } else {
+      toggle();
+    }
+  }
   return (
     <div className={showOverJump ? "stack replay-controls" : "stack"}>
-      <div className="replay-score">
+      <div className={"replay-score" + (showOverJump ? " replay-preview" : "")}>
         <span>
           Innings {current.innings} · Ball {current.label}
         </span>
@@ -72,6 +83,16 @@ export function ReplayTimeline({
             </h3>
             <p>{current.commentary || "Commentary pending."}</p>
           </div>
+        )}
+        {showOverJump && toggle && (
+          <button
+            className="replay-toggle"
+            disabled={!canSeek || rows.length < 2}
+            onClick={toggleReplay}
+            aria-label={playing ? "Pause score replay" : "Play score replay"}
+          >
+            {playing ? <Pause size={26} /> : <Play size={26} />}
+          </button>
         )}
       </div>
       <label>
@@ -110,35 +131,6 @@ export function ReplayTimeline({
         </label>
       )}
       <div className="fan-buttons">
-        {showOverJump && toggle && (
-          <button
-            className="fan-action"
-            disabled={!canSeek || rows.length < 2}
-            onClick={() => {
-              if (selected === rows.length - 1) {
-                const start = overStarts.at(-1);
-                onSeek(
-                  start.seq === current.seq
-                    ? rows[selected - 1].seq
-                    : start.seq,
-                );
-              } else {
-                toggle();
-              }
-            }}
-          >
-            {synced && !paused && selected < rows.length - 1 ? (
-              <Pause size={16} />
-            ) : (
-              <Play size={16} />
-            )}
-            {selected === rows.length - 1
-              ? "Replay over"
-              : synced && !paused
-                ? "Pause"
-                : "Play"}
-          </button>
-        )}
         <button
           className="fan-action"
           disabled={!canSeek || selected === 0}
@@ -162,8 +154,30 @@ export function ReplayTimeline({
       {!canSeek && (
         <p className="muted">Your room host controls the scorecard.</p>
       )}
-      {showOverJump && <h3>Key moments</h3>}
-      <div className="fan-scroll" aria-label="Replay markers">
+      {showOverJump && (
+        <section className="card replay-deliveries">
+          <div className="cardtitle">
+            <History size={20} aria-hidden="true" />
+            <h2>Replay timeline</h2>
+          </div>
+          {rows.slice(Math.max(0, selected - 3), selected + 1).reverse().map((ball) => (
+            <button
+              key={ball.seq}
+              className="replay-delivery"
+              aria-current={ball.seq === current.seq ? "true" : undefined}
+              disabled={!canSeek}
+              onClick={() => onSeek(ball.seq)}
+            >
+              <strong>{ball.label}</strong>
+              <span>{ball.commentary || `${ball.bowler} to ${ball.striker}`}</span>
+              <strong>{ball.scoreAfter.runs}/{ball.scoreAfter.wickets}</strong>
+            </button>
+          ))}
+        </section>
+      )}
+      <details className="card replay-markers" open={showOverJump ? undefined : true}>
+        <summary>Key moments</summary>
+        <div className="fan-scroll" aria-label="Replay markers">
         {marks.length ? (
           marks.map(({ ball, tags }) => (
             <button
@@ -188,7 +202,8 @@ export function ReplayTimeline({
             No wickets, boundaries, or innings changes up to this ball.
           </p>
         )}
-      </div>
+        </div>
+      </details>
     </div>
   );
 }
@@ -288,7 +303,7 @@ const kickoff = (value) =>
     minute: "2-digit",
   }).format(new Date(value));
 
-function ArchiveScorecard({ fixture }) {
+export function ArchiveScorecard({ fixture }) {
   return (
     <div className="scorecard archive-score">
       {fixture.summary && <p className="muted">{fixture.summary}</p>}
@@ -354,9 +369,7 @@ function ArchiveScorecard({ fixture }) {
   );
 }
 
-function calendarFile(fixture) {
-  const date = new Date(fixture.startsAt);
-  if (!Number.isFinite(date.getTime())) return null;
+export function calendarFile(fixtures) {
   const timestamp = (time) =>
     time
       .toISOString()
@@ -364,17 +377,23 @@ function calendarFile(fixture) {
       .replace(/\.\d{3}/, "");
   const escape = (value) =>
     value.replace(/[\\,;]/g, "\\$&").replace(/\r?\n/g, "\\n");
+  const events = [fixtures].flat()
+    .filter((fixture) => Number.isFinite(Date.parse(fixture.startsAt)))
+    .flatMap((fixture) => [
+      "BEGIN:VEVENT",
+      "UID:fixture-" + escape(fixture.id) + "@krikbuzz-live",
+      "DTSTAMP:" + timestamp(new Date()),
+      "DTSTART:" + timestamp(new Date(fixture.startsAt)),
+      "SUMMARY:" + escape(fixture.home + " vs " + fixture.away),
+      "LOCATION:" + escape(fixture.venue || ""),
+      "END:VEVENT",
+    ]);
+  if (!events.length) return null;
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//Krikbuzz Live//Cricket fixtures//EN",
-    "BEGIN:VEVENT",
-    "UID:fixture-" + fixture.id + "@krikbuzz-live",
-    "DTSTAMP:" + timestamp(new Date()),
-    "DTSTART:" + timestamp(date),
-    "SUMMARY:" + escape(fixture.home + " vs " + fixture.away),
-    "LOCATION:" + escape(fixture.venue || ""),
-    "END:VEVENT",
+    ...events,
     "END:VCALENDAR",
   ];
   return (
@@ -383,7 +402,7 @@ function calendarFile(fixture) {
   );
 }
 
-export function MatchCalendar({ liveMatch, fullPage = false }) {
+export function MatchCalendar({ liveMatch }) {
   const [calendar, setCalendar] = useState(null);
   const [filter, setFilter] = useState("Upcoming");
   const [opened, setOpened] = useState(null);
@@ -391,8 +410,7 @@ export function MatchCalendar({ liveMatch, fullPage = false }) {
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [query, setQuery] = useState("");
-  const [saved, setSaved] = useState(() => read("krikbuzz.saved-fixtures", []));
+
   useEffect(() => {
     if (!apiMode) return;
     const request = new AbortController();
@@ -416,10 +434,11 @@ export function MatchCalendar({ liveMatch, fullPage = false }) {
       });
     return () => request.abort();
   }, [opened]);
+
   if (!apiMode)
     return (
       <p className="muted">
-        The calendar is available when connected to the match service.
+        <a href="?page=fixtures">Open the simulation fixture schedule</a>.
       </p>
     );
   if (!calendar && !error) return <p role="status">Loading fixtures…</p>;
@@ -437,26 +456,13 @@ export function MatchCalendar({ liveMatch, fullPage = false }) {
         </Action>
       </div>
     );
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+  const complete = filter === "Results";
   const results = calendar.fixtures
-    .filter((item) => {
-      const matchesTab =
-        filter === "Saved"
-          ? saved.includes(item.id)
-          : filter === "Results"
-            ? item.status === "Finished"
-            : Date.parse(item.startsAt) > Date.now() &&
-              item.status !== "Finished";
-      const searchText = [item.home, item.away, item.league, item.venue]
-        .join(" ")
-        .toLowerCase();
-      return matchesTab && terms.every((term) => searchText.includes(term));
-    })
-    .sort(
-      (a, b) =>
-        (Date.parse(a.startsAt) - Date.parse(b.startsAt)) *
-        (filter === "Results" ? -1 : 1),
-    );
+    .filter((fixture) => complete
+      ? fixture.status === "Finished"
+      : fixture.status !== "Finished" && Date.parse(fixture.startsAt) > Date.now())
+    .sort((a, b) => (Date.parse(a.startsAt) - Date.parse(b.startsAt)) * (complete ? -1 : 1));
   return (
     <div className="stack">
       {liveMatch?.status === "live" && (
@@ -467,97 +473,30 @@ export function MatchCalendar({ liveMatch, fullPage = false }) {
       {calendar.status === "stale" && (
         <p className="muted">Showing the last available fixture list.</p>
       )}
-      <div className="fixture-tools">
-        <div className="seg" aria-label="Calendar view">
-          {(fullPage
-            ? ["Upcoming", "Results", "Saved"]
-            : ["Upcoming", "Results"]
-          ).map((item) => (
-            <button
-              key={item}
-              className={filter === item ? "chosen" : ""}
-              aria-pressed={filter === item}
-              onClick={() => {
-                setFilter(item);
-                setOpened(null);
-              }}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-        {fullPage && (
-          <label>
-            <input
-              type="search"
-              aria-label="Search fixtures"
-              value={query}
-              placeholder="Search team, league or venue"
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-        )}
+      <div className="seg" aria-label="Calendar view">
+        {["Upcoming", "Results"].map((item) => (
+          <button
+            key={item}
+            className={filter === item ? "chosen" : ""}
+            aria-pressed={filter === item}
+            onClick={() => {
+              setFilter(item);
+              setOpened(null);
+            }}
+          >
+            {item}
+          </button>
+        ))}
       </div>
-      <div
-        className={
-          fullPage ? "calendar-results" : "fan-scroll calendar-results"
-        }
-      >
+      <div className="fan-scroll calendar-results">
         {results.map((fixture) => (
           <article className="fixture-row" key={fixture.id}>
             <div className="fixture-info">
-              <p className="muted">
-                {fixture.league} · {kickoff(fixture.startsAt)}
-              </p>
-              <h3>
-                {fixture.home} vs {fixture.away}
-              </h3>
+              <p className="muted">{fixture.league} · {kickoff(fixture.startsAt)}</p>
+              <h3>{fixture.home} vs {fixture.away}</h3>
               {fixture.venue && <p className="muted">{fixture.venue}</p>}
-              {fullPage &&
-                fixture.status === "Finished" &&
-                fixture.innings?.length > 0 && (
-                  <p className="fixture-totals">
-                    {fixture.innings.map((inning, i) => (
-                      <span key={i}>
-                        {inning.team}{" "}
-                        <b>
-                          {inning.runs}/{inning.wickets}
-                        </b>
-                      </span>
-                    ))}
-                  </p>
-                )}
             </div>
-            {fullPage && (
-              <div className="fan-buttons">
-                <button
-                  type="button"
-                  className="fan-action"
-                  aria-pressed={saved.includes(fixture.id)}
-                  onClick={() => {
-                    const next = saved.includes(fixture.id)
-                      ? saved.filter((id) => id !== fixture.id)
-                      : [...saved, fixture.id];
-                    setSaved(next);
-                    save("krikbuzz.saved-fixtures", next);
-                  }}
-                >
-                  <Star size={15} aria-hidden="true" />
-                  {saved.includes(fixture.id) ? "Saved" : "Save fixture"}
-                </button>
-                {fixture.status !== "Finished" && calendarFile(fixture) && (
-                  <a
-                    className="fan-action"
-                    download="krikbuzz-fixture.ics"
-                    href={calendarFile(fixture)}
-                  >
-                    <CalendarDays size={15} aria-hidden="true" /> Add to
-                    calendar
-                  </a>
-                )}
-              </div>
-            )}
-            {fixture.status === "Finished" && (
+            {complete && (
               <>
                 <button
                   className="fan-action"
@@ -572,14 +511,8 @@ export function MatchCalendar({ liveMatch, fullPage = false }) {
                 </button>
                 {opened === fixture.id && (
                   <>
-                    <ArchiveScorecard
-                      fixture={details?.id === opened ? details : fixture}
-                    />
-                    {detailError && (
-                      <p role="status" className="muted">
-                        {detailError}
-                      </p>
-                    )}
+                    <ArchiveScorecard fixture={details?.id === opened ? details : fixture} />
+                    {detailError && <p role="status" className="muted">{detailError}</p>}
                   </>
                 )}
               </>
@@ -588,20 +521,15 @@ export function MatchCalendar({ liveMatch, fullPage = false }) {
         ))}
         {!results.length && (
           <p className="muted">
-            {terms.length
-              ? "No fixtures match your search."
-              : filter === "Saved"
-                ? "No saved fixtures in the current schedule."
-                : filter === "Results"
-                  ? "No recent results in the provider’s current coverage."
-                  : "No upcoming T20 fixtures in the provider’s current coverage."}
+            {complete
+              ? "No recent results in the provider’s current coverage."
+              : "No upcoming T20 fixtures in the provider’s current coverage."}
           </p>
         )}
       </div>
     </div>
   );
 }
-
 export function WatchRoomPanel({
   room,
   messages,

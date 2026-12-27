@@ -1,8 +1,41 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeFixture } from "../src/sportmonks.js";
+import { normalizeFixture, SportmonksStore } from "../src/sportmonks.js";
+import { config } from "../src/config.js";
 import { createMatchCalendar } from "../src/match-calendar.js";
 import { wicketNotification } from "../src/wicket-alerts.js";
+
+test("only returns the configured broadcaster for the current verified live fixture", async () => {
+  const env = { KRIKBUZZ_LOCAL: "1", MONGODB_URI: "mongodb://localhost" };
+  const url = "https://broadcaster.example/match/101";
+  const { telecasts } = config({
+    ...env,
+    LIVE_TELECAST_URLS: JSON.stringify({ 101: url }),
+  });
+  const head = {
+    seq: 16,
+    fixtureId: "101",
+    sourceStatus: "live",
+    liveRound: 2,
+    feedCheckedAt: new Date(),
+  };
+  const store = { head: async () => head };
+  const readiness = () => SportmonksStore.prototype.readiness.call(store, telecasts);
+  assert.deepEqual((await readiness()).telecast, { url, roundId: 2 });
+
+  head.sourceStatus = "finished";
+  assert.equal((await readiness()).telecast, undefined);
+  head.sourceStatus = "live";
+  head.fixtureId = "102";
+  assert.equal((await readiness()).telecast, undefined);
+  head.fixtureId = "101";
+  head.feedCheckedAt = new Date(Date.now() - 61_000);
+  assert.equal((await readiness()).telecast, undefined);
+  assert.throws(
+    () => config({ ...env, LIVE_TELECAST_URLS: '{"101":"javascript:alert(1)"}' }),
+    /LIVE_TELECAST_URLS/,
+  );
+});
 
 export function fixture(count = 7) {
   const home = { id: 1, name: "Home", code: "HOM" };

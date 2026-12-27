@@ -21,6 +21,7 @@ export function config(env = process.env) {
     redisUrl: env.REDIS_URL,
     sportmonksToken: env.SPORTMONKS_API_TOKEN,
     sportmonksFixture: env.SPORTMONKS_FIXTURE_ID,
+    telecasts: telecastLinks(env.LIVE_TELECAST_URLS),
     host: env.HOST || (dev ? "127.0.0.1" : "0.0.0.0"),
     port: Number(env.PORT || 3000),
     production,
@@ -50,4 +51,25 @@ export function config(env = process.env) {
       "SPORTMONKS_FIXTURE_ID requires a token and a numeric fixture ID.",
     );
   return settings;
+}
+
+function telecastLinks(value) {
+  if (!value) return new Map();
+  try {
+    const links = JSON.parse(value);
+    if (!links || typeof links !== "object" || Array.isArray(links))
+      throw Error();
+    return new Map(
+      Object.entries(links).map(([fixtureId, link]) => {
+        if (!/^\d+$/.test(fixtureId) || typeof link !== "string")
+          throw Error();
+        const url = new URL(link);
+        if (url.protocol !== "https:" || url.username || url.password)
+          throw Error();
+        return [fixtureId, url.href];
+      }),
+    );
+  } catch {
+    throw Error("LIVE_TELECAST_URLS must map numeric fixture IDs to public HTTPS broadcaster URLs.");
+  }
 }
