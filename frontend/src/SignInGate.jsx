@@ -12,7 +12,7 @@ import {
   signOut,
   updateProfile,
 } from "firebase/auth";
-import { ArrowRight, Github } from "lucide-react";
+import { ArrowRight, Github, LockKeyhole, Mail } from "lucide-react";
 import { api, setSessionRefresh, setToken } from "./transport.js";
 import { read, save } from "./match.js";
 
@@ -325,13 +325,16 @@ export default function SignInGate({ children }) {
                   )}
                   <label>
                     Email
-                    <input
-                      name="email"
-                      type="email"
-                      autoComplete={mode === "login" ? "username" : "email"}
-                      maxLength={254}
-                      required
-                    />
+                    <span className="signin-input">
+                      <Mail size={16} aria-hidden="true" />
+                      <input
+                        name="email"
+                        type="email"
+                        autoComplete={mode === "login" ? "username" : "email"}
+                        maxLength={254}
+                        required
+                      />
+                    </span>
                   </label>
                   {mode !== "reset" && (
                     <div className="signin-password">
@@ -344,19 +347,22 @@ export default function SignInGate({ children }) {
                           Forgot password?
                         </button>
                       )}
-                      <input
-                        id="signin-password"
-                        name="password"
-                        type="password"
-                        autoComplete={
-                          mode === "create"
-                            ? "new-password"
-                            : "current-password"
-                        }
-                        minLength={mode === "create" ? 6 : undefined}
-                        maxLength={256}
-                        required
-                      />
+                      <span className="signin-input">
+                        <LockKeyhole size={16} aria-hidden="true" />
+                        <input
+                          id="signin-password"
+                          name="password"
+                          type="password"
+                          autoComplete={
+                            mode === "create"
+                              ? "new-password"
+                              : "current-password"
+                          }
+                          minLength={mode === "create" ? 6 : undefined}
+                          maxLength={256}
+                          required
+                        />
+                      </span>
                     </div>
                   )}
                   <button type="submit" className="signin-submit">
