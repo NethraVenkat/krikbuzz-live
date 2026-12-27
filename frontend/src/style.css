@@ -208,6 +208,47 @@ main,
 .match-actions {
   display: none;
 }
+.signin-screen {
+  min-height: 100svh;
+  max-width: none;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background:
+    linear-gradient(115deg, #102d29ef, #12392fb5),
+    url("/stadium.jpg") center / cover;
+}
+.signin-card {
+  width: min(100%, 410px);
+  padding: clamp(20px, 6vw, 34px);
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  color: #eff9ee;
+  background: #102e29f5;
+  border: 1px solid #aac5a858;
+  border-radius: 18px;
+  box-shadow: 0 18px 50px #040f0d75;
+}
+.signin-card p {
+  color: #c6daca;
+}
+.google-button {
+  width: 100%;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: #202124;
+  background: #fff;
+  font-weight: 650;
+}
+.signin-card .signin-error {
+  color: #ffd5bc;
+}
 .status {
   gap: 7px;
   background: #edf3e8;
@@ -1204,6 +1245,12 @@ button svg {
   }
 }
 @media (max-width: 390px) {
+  .headinner {
+    gap: 7px;
+  }
+  .headtools .calendar-nav {
+    display: none;
+  }
   .headtools .asknav {
     font-size: 0;
     gap: 0;

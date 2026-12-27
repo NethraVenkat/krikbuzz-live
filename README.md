@@ -58,7 +58,7 @@ Connect this repository to Render as a Docker web service, or use its Blueprint.
 | `GEMINI_FALLBACK_MODEL` | Optional backup Gemini model when the primary is rate-limited. An empty value disables fallback. |
 | `GEMINI_MODERATION_MODEL` | Dedicated chat moderation model. Defaults to Gemini Helium. An empty value uses the shared models. |
 
-Enable Firebase Email/Password sign-in and allow the hosting region’s outbound addresses in Atlas. Set the health-check path to `/api/health`. Render’s free service may pause when idle.
+Enable Google in Firebase Authentication and add your public hostname under Authorized domains. The production browser asks for Google sign-in before it starts the match centre. Enable Email/Password for the signup, login, and reset API contract. Allow the hosting region’s outbound addresses in Atlas and set the health-check path to `/api/health`. Render’s free service may pause when idle.
 
 The Firebase Admin service account must belong to the same project as the web API key. When using `FIREBASE_ADMIN_JSON`, the backend reads it directly and does not need the credential file. Never commit service-account keys or put them in frontend variables.
 

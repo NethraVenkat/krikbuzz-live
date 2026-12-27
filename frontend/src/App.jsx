@@ -60,6 +60,7 @@ import {
 } from "./FanFeatures.jsx";
 import { useWatchRoom } from "./useWatchRoom.js";
 import { notifyLiveWicket } from "./wicket-alerts.js";
+import GoogleGate from "./GoogleGate.jsx";
 
 const nav = [
   ["Match centre", Activity, "", "Match"],
@@ -378,6 +379,11 @@ function Feed({ rows, explain, paused, toggle }) {
   );
 }
 export default function App() {
+  if (!apiMode) return <MatchApp />;
+  return <GoogleGate>{(google) => <MatchApp google={google} />}</GoogleGate>;
+}
+
+function MatchApp({ google }) {
   const [matches, setMatches] = useState(apiMode ? null : []);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -415,7 +421,7 @@ export default function App() {
         )}
       </main>
     );
-  return <MatchCentre matches={matches} />;
+  return <MatchCentre matches={matches} google={google} />;
 }
 
 const feedMessages = {
@@ -475,7 +481,7 @@ function LiveFeedNotice({ enabled }) {
   ) : null;
 }
 
-function MatchCentre({ matches }) {
+function MatchCentre({ matches, google }) {
   const [ownView, setView] = useState(() => {
       const at = Number(new URLSearchParams(location.search).get("at"));
       return Number.isSafeInteger(at) && at > 0
@@ -488,13 +494,14 @@ function MatchCentre({ matches }) {
     [anchor, setAnchor] = useState(null),
     [feedPause, setFeedPause] = useState(null),
     [wicketAlert, setWicketAlert] = useState(null);
-  const [user, setUser] = useState(() =>
+  const [localUser, setUser] = useState(() =>
       apiMode ? null : read(prefix + "user", null),
     ),
     [syncRows, setSyncRows] = useState([]),
     [authError, setAuthError] = useState(""),
     [restoredReplay, setRestoredReplay] = useState([]),
     [replayError, setReplayError] = useState("");
+  const user = google?.user ?? localUser;
   const matchId = prefix === "krikbuzz.api.live." ? "live" : "demo";
   const watch = useWatchRoom(user, matchId);
   const view = watch.code
@@ -560,7 +567,7 @@ function MatchCentre({ matches }) {
     return () => request.abort();
   }, [needsReplay, seq]);
   useEffect(() => {
-    if (!apiMode) return;
+    if (!apiMode || google) return;
     let active = true;
     const sessionExpired = () => setUser(null);
     window.addEventListener("krikbuzz-session-expired", sessionExpired);
@@ -573,7 +580,7 @@ function MatchCentre({ matches }) {
       active = false;
       window.removeEventListener("krikbuzz-session-expired", sessionExpired);
     };
-  }, []);
+  }, [!!google]);
   useEffect(() => {
     if (
       watch.code ||
@@ -1179,6 +1186,10 @@ function MatchCentre({ matches }) {
                 className="primary"
                 onClick={async () => {
                   try {
+                    if (google) {
+                      await google.logout();
+                      return;
+                    }
                     if (apiMode) await api("auth/logout", { body: {} });
                     setToken("");
                     setUser(null);

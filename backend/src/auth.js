@@ -73,6 +73,7 @@ export function createAuth(db, settings) {
       if (
         e.code === "auth/id-token-expired" ||
         e.code === "auth/id-token-revoked" ||
+        e.code === "auth/invalid-id-token" ||
         e.code === "auth/argument-error" ||
         e.code === "auth/user-not-found" ||
         e.code === "auth/user-disabled"
@@ -194,6 +195,33 @@ export function createAuth(db, settings) {
     };
   }
   return {
+    async authenticateGoogle(token) {
+      if (local) throw fail(503, "Google sign-in requires Firebase.");
+      const identity = await verifyFirebase(token);
+      if (
+        identity.firebase?.sign_in_provider !== "google.com" ||
+        !identity.email_verified ||
+        !identity.email
+      )
+        throw fail(401, "Sign in with a verified Google account.");
+      try {
+        const user = await profile(
+          identity.uid,
+          identity.email.toLowerCase(),
+          typeof identity.name === "string"
+            ? identity.name.trim().slice(0, 60)
+            : "",
+        );
+        return { token, user };
+      } catch (error) {
+        if (error.code === 11000)
+          throw fail(
+            409,
+            "This email is linked to a different Krikbuzz account.",
+          );
+        throw error;
+      }
+    },
     async authenticate(signup, { email, password, name }) {
       email = email.trim().toLowerCase();
       if (local) {

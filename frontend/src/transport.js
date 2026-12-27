@@ -10,10 +10,18 @@ export function selectMatch(id) {
 let token = "";
 let pendingRefresh;
 let authVersion = 0;
+let sessionRefresh;
+export function setSessionRefresh(refresh) {
+  sessionRefresh = refresh;
+}
 export function refreshSession() {
   if (pendingRefresh) return pendingRefresh;
   const version = authVersion;
-  const request = api("auth/refresh", { body: {}, retry: false })
+  const request = (
+    sessionRefresh
+      ? sessionRefresh()
+      : api("auth/refresh", { body: {}, retry: false })
+  )
     .then((session) => {
       if (version !== authVersion) return null;
       token = session.token;

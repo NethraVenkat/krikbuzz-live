@@ -13,6 +13,7 @@ import { config } from "../src/config.js";
 import { launchMongo } from "../scripts/local-mongo.js";
 import { aiService, runWorker } from "../src/ai.js";
 import { createAuth } from "../src/auth.js";
+import { Auth as FirebaseAuth } from "firebase-admin/auth";
 import { initialSeq, ballAt, bucket, award } from "../../frontend/src/match.js";
 
 let folder,
@@ -434,6 +435,48 @@ test("provider-backed signup uses Firebase identity and Atlas-owned roles", asyn
     await auth.close();
   }
 });
+
+test("Google sign-in requires a verified Google identity and keeps roles in MongoDB", async (t) => {
+  const auth = createAuth(store.db, {
+    localAuth: false,
+    projectId: "fixture-project",
+    firebaseKey: "fixture-web-key",
+  });
+  const uid = "firebase-google-test";
+  t.mock.method(FirebaseAuth.prototype, "verifyIdToken", async (token) => ({
+    uid,
+    auth_time: 100,
+    email: "VerifiedGoogle@example.test",
+    email_verified: token !== "unverified",
+    name: "Google Fan",
+    role: "admin",
+    firebase: {
+      sign_in_provider: token === "password" ? "password" : "google.com",
+    },
+  }));
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ users: [{ localId: uid }] }),
+  );
+  try {
+    await assert.rejects(auth.authenticateGoogle("password"), {
+      statusCode: 401,
+    });
+    await assert.rejects(auth.authenticateGoogle("unverified"), {
+      statusCode: 401,
+    });
+    const { user, token } = await auth.authenticateGoogle("verified");
+    assert.equal(token, "verified");
+    assert.deepEqual(user, {
+      id: uid,
+      name: "Google Fan",
+      email: "verifiedgoogle@example.test",
+      role: "fan",
+    });
+    assert.equal((await auth.verify(token)).role, "fan");
+  } finally {
+    await auth.close();
+  }
+});
 test("queued commentary can stall while balls continue; summaries obey the visible round", async () => {
   const hold = Promise.withResolvers(),
     entered = Promise.withResolvers();
@@ -471,9 +514,14 @@ test("queued commentary can stall while balls continue; summaries obey the visib
     )
       await delay(50);
     assert.equal((await store.ball(first.seq)).commentarySource, "gemini");
-    const summaries = (
-      await req("GET", base + "summaries?asOfSeq=" + initialSeq)
-    ).json().summaries;
+    let summaries;
+    do {
+      summaries = (
+        await req("GET", base + "summaries?asOfSeq=" + initialSeq)
+      ).json().summaries;
+      if (summaries.length) break;
+      await delay(50);
+    } while (Date.now() < deadline);
     assert.equal(summaries.length, 1);
     assert.equal(summaries[0].highlights.length, 3);
     assert.deepEqual(
