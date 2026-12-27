@@ -25,17 +25,30 @@ try {
     });
     window.SpeechRecognition = class {
       start() {
-        setTimeout(() => {
+        this.timer = setTimeout(() => {
+          if (window.rejectDictation) {
+            this.onerror?.({ error: "not-allowed" });
+            return;
+          }
+          this.onresult?.({ results: [Object.assign(
+            [{ transcript: "Who is the" }], { isFinal: false },
+          )] });
+          this.timer = setTimeout(() => this.stop(), 900);
+        }, 30);
+      }
+      stop() {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => {
           this.onresult?.({
-            results: [[{ transcript: "Who is the top scorer?" }]],
+            results: [Object.assign(
+              [{ transcript: "Who is the top scorer?" }], { isFinal: true },
+            )],
           });
           this.onend?.();
         }, 30);
       }
-      stop() {
-        this.onend?.();
-      }
       abort() {
+        clearTimeout(this.timer);
         this.onend?.();
       }
     };
@@ -137,7 +150,10 @@ try {
       const operation = path.split("/").at(-1);
       assert.equal(req.postDataJSON().endpoint, "https://push.example.test/wicket");
       alertOperations.push(operation);
-      if (operation === "wicket-alerts") assert.equal(req.postDataJSON().spoilerFree, false);
+      if (operation === "wicket-alerts") {
+        assert.equal(req.postDataJSON().spoilerFree, false);
+        body = { subscribed: true, round: ballAt(head).roundId, afterSeq: head, expiresAt: Date.now() + 3600000 };
+      }
       if (operation === "test") body = { delaySeconds: 10 };
     } else if (path.endsWith("/leaderboard")) body = { leaderboard: [] };
     else if (path.endsWith("/mine")) body = { predictions: [] };
@@ -245,6 +261,8 @@ try {
   await page.getByText(/Arjun Rao and Aryan Das are at the crease/).waitFor();
   assert.equal(askedSeq, initialSeq);
   await page.getByRole("button", { name: "Dictate question" }).click();
+  await page.getByText("Who is the", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Stop dictation" }).click();
   await page.waitForFunction(
     () =>
       document.querySelector('[aria-label="Your match question"]')?.value ===
@@ -253,6 +271,16 @@ try {
   await page.getByRole("button", { name: "Ask question", exact: true }).click();
   await page.getByText(/runs this innings\./).waitFor();
   assert.equal(askedSeq, initialSeq);
+  const question = page.getByLabel("Your match question");
+  await question.fill("How many extras?");
+  await page.getByRole("button", { name: "Dictate question" }).click();
+  await page.getByText("Who is the", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Cancel dictation" }).click();
+  assert.equal(await question.inputValue(), "How many extras?");
+  await page.evaluate(() => { window.rejectDictation = true; });
+  await page.getByRole("button", { name: "Dictate question" }).click();
+  await page.getByText(/Microphone access is disabled/).waitFor();
+  assert.equal(await question.inputValue(), "How many extras?");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Go live", exact: true }).click();
   await page.waitForFunction(() =>
@@ -284,13 +312,15 @@ try {
     .click();
   await page.getByRole("button", { name: "Wicket alerts", exact: true }).click();
   const alerts = page.getByRole("dialog", { name: "Wicket alerts" });
-  await alerts.getByLabel("Hide wicket and score details").uncheck();
+  await alerts.getByLabel("Hide wicket and score details in the scorecard").uncheck();
+  assert.ok(await alerts.getByRole("button", { name: "Test closed-app alert" }).isDisabled());
   await alerts.getByRole("button", { name: "Enable or update alerts" }).click();
   await alerts.getByText(/Wicket alerts enabled/).waitFor();
   await alerts.getByRole("button", { name: "Test closed-app alert" }).click();
   await alerts.getByText(/A test alert will be sent in 10 seconds/).waitFor();
   await alerts.getByRole("button", { name: "Stop alerts" }).click();
   await alerts.getByText(/Wicket alerts stopped/).waitFor();
+  assert.ok(await alerts.getByRole("button", { name: "Test closed-app alert" }).isDisabled());
   assert.deepEqual(alertOperations, ["wicket-alerts", "test", "stop"]);
   await alerts.getByRole("button", { name: "Close dialog" }).click();
   await page

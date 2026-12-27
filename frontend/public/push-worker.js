@@ -21,7 +21,7 @@ async function showWicketAlert(data, delivery) {
     if (!visible.length)
       await self.registration.showNotification(data.title, {
         body: data.body,
-        icon: "/mark.svg",
+        icon: "/icon-192.png",
         tag,
         data: { url: url.href, delivery },
       });

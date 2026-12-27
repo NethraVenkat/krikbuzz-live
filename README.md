@@ -100,12 +100,12 @@ At larger audiences the main bottleneck is holding and serving connections on on
 ### Bonus demo
 
 1. Sign in on two devices. On the host, sync to a delivery, pause, and start a watch room. Open the invite on the guest, send a room message, then rewind on the host. Confirm both scores agree and the later message disappears on the guest.
-2. After viewing a scorecard online, disconnect the guest, reload, and confirm the score persists. Reconnect after several deliveries and open the catch-up recap.
-3. Enable spoiler-safe wicket alerts on a browser with notifications permitted. Select **Test closed-app alert** and close the scorecard. After ten seconds the server sends a test alert linked to an earlier wicket in that match. Open the notification and check that the scorecard resumes immediately before the dismissal.
-4. Open Ask while paused at a delivery. Dictate a question, edit the transcript, and submit it. The answer shows the innings and overs used. The text input is available when speech recognition is unavailable.
+2. Install Krikbuzz from a supported browser or add it to your Home Screen. View the scorecard online, then close the app, disconnect, and reopen the **Scorecard** shortcut or the last match. The saved deliveries and batting and bowling tables remain available. Reconnect after several deliveries and open the catch-up recap.
+3. Enable wicket alerts and select **Test closed-app alert**, then close the scorecard. After ten seconds the server sends a notification. It opens before a recorded wicket when one is available. On iPhone or iPad, launch the installed Home Screen app before enabling alerts.
+4. Open Ask while paused at a delivery. Dictate a question, stop, edit the transcript, and submit it. Dictation uses the browser's speech recognition service. The answer shows the innings and overs used. Offline, type a question about the saved scorecard.
 - The reconnect recap groups missed deliveries by innings. Each highlight opens a replay. The question mark beside a delivery explains the scoring and chase from the recorded ball.
 - The match calendar lists recent results and upcoming T20s covered by Sportmonks. Completed fixtures can be opened as scorecards.
-- Opt in to wicket alerts per match in a browser that supports Web Push on HTTPS. Spoiler-free alerts hide the score and dismissal details. Server-side push keys live in MongoDB and are reused across deploys. Render must be running to send new alerts.
+- Opt in to wicket alerts per match in a browser that supports Web Push on HTTPS. Device notifications hide the score and dismissal details. The privacy toggle applies to alerts shown inside the scorecard. Server-side push keys live in MongoDB and are reused across deploys. Render must be running to send new alerts.
 
 ## Feature status
 

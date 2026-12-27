@@ -89,9 +89,14 @@ function pageUrl(slug) {
   const url = new URL(location.href);
   if (slug) url.searchParams.set("page", slug);
   else url.searchParams.delete("page");
+  url.searchParams.delete("tab");
   return url.pathname + url.search + url.hash;
 }
 const tabs = ["Commentary", "Scorecard", "Key moments"];
+const matchTab = () =>
+  new URLSearchParams(location.search).get("tab") === "scorecard"
+    ? "Scorecard"
+    : "Commentary";
 function matchUrl(id) {
   const url = new URL(location.href);
   url.searchParams.set("match", id);
@@ -531,7 +536,10 @@ function MatchApp({ webSession }) {
     let active = true;
     function openMatch(rows) {
       const requested = new URLSearchParams(location.search).get("match");
-      selectMatch((rows.find((m) => m.id === requested) || rows[0])?.id);
+      const preferred = requested || read("krikbuzz.api.last-match", "");
+      const match = rows.find((m) => m.id === preferred) || rows[0];
+      selectMatch(match?.id);
+      if (match) save("krikbuzz.api.last-match", match.id);
       setMatches(rows);
     }
     api("matches")
@@ -618,7 +626,7 @@ function MatchCentre({ matches, webSession }) {
         : read(prefix + "view", null);
     }),
     [page, setPage] = useState(pageFromLocation),
-    [tab, setTab] = useState(tabs[0]),
+    [tab, setTab] = useState(matchTab),
     [modal, setModal] = useState(""),
     [anchor, setAnchor] = useState(null),
     [feedPause, setFeedPause] = useState(null),
@@ -845,9 +853,17 @@ function MatchCentre({ matches, webSession }) {
     setModal("");
     if (name === "Match centre") setTab("Commentary");
   };
+  const openMatchTab = (tab) => {
+    setTab(tab);
+    const url = new URL(location.href);
+    if (tab === "Scorecard") url.searchParams.set("tab", "scorecard");
+    else url.searchParams.delete("tab");
+    window.history.replaceState(null, "", url);
+  };
   useEffect(() => {
     const restorePage = () => {
       setPage(pageFromLocation());
+      setTab(matchTab());
       setModal("");
     };
     window.addEventListener("popstate", restorePage);
@@ -1097,7 +1113,7 @@ function MatchCentre({ matches, webSession }) {
                             key={x}
                             className={tab === x ? "selected" : ""}
                             aria-pressed={tab === x}
-                            onClick={() => setTab(x)}
+                            onClick={() => openMatchTab(x)}
                           >
                             <Icon size={16} />
                             {x}
@@ -1266,9 +1282,11 @@ function MatchCentre({ matches, webSession }) {
               {watch.code && !user
                 ? "Sign in to see the host’s scorecard."
                 : replayError ||
-                  (status === "Service unavailable"
-                    ? "Waiting for the match service."
-                    : "Fetching the saved match position…")}
+                  (status === "Offline"
+                    ? "Open this match while online to save its scorecard."
+                    : status === "Service unavailable"
+                      ? "Waiting for the match service."
+                      : "Fetching the saved match position…")}
             </p>
             {watch.code ? (
               <button
@@ -1376,7 +1394,7 @@ function MatchCentre({ matches, webSession }) {
               }}
             />
           ) : modal === "ask" ? (
-            <Ask balls={askRows} />
+            <Ask balls={askRows} online={status !== "Offline"} />
           ) : modal === "auth" ? (
             <Auth
               done={(u) => {

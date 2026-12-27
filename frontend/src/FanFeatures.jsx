@@ -844,9 +844,8 @@ export function WatchRoomPanel({
 }
 
 export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
-  const [spoilerFree, setSpoilerFree] = useState(
-    () => readWicketAlerts(match, user?.id)?.spoilerFree ?? true,
-  );
+  const [preference, setPreference] = useState(() => readWicketAlerts(match, user?.id));
+  const [spoilerFree, setSpoilerFree] = useState(preference?.spoilerFree ?? true);
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const alertsPath = "matches/" + encodeURIComponent(match) + "/wicket-alerts";
@@ -855,6 +854,8 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
     "serviceWorker" in navigator &&
     "PushManager" in window &&
     import.meta.env.PROD;
+  const active = preference?.round === ball?.roundId &&
+    preference?.expiresAt > Date.now() && window.Notification?.permission === "granted";
   async function testAlert() {
     setBusy(true);
     setFeedback("");
@@ -893,6 +894,7 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
             body: { endpoint: sub.endpoint },
           });
         saveWicketAlerts(match, user.id, null);
+        setPreference(null);
         setFeedback("Wicket alerts stopped for this match on this device.");
         return;
       }
@@ -906,10 +908,12 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
         });
       }
       const payload = sub.toJSON();
-      const preference = await api(alertsPath, {
+      const result = await api(alertsPath, {
         body: { endpoint: payload.endpoint, keys: payload.keys, spoilerFree },
       });
-      saveWicketAlerts(match, user.id, { ...preference, spoilerFree });
+      const next = { ...result, spoilerFree };
+      saveWicketAlerts(match, user.id, next);
+      setPreference(next);
       setFeedback("Wicket alerts enabled for this match on this device.");
     } catch (e) {
       setFeedback(e.message);
@@ -926,7 +930,8 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
       </p>
       {!apiMode || !supported ? (
         <p className="muted">
-          Use the deployed site in a browser with Web Push support.
+          Use a browser with Web Push support. On iPhone or iPad, add the site
+          to your Home Screen and open it from there.
         </p>
       ) : !user ? (
         <Action icon={Bell} onClick={signIn}>
@@ -934,13 +939,17 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
         </Action>
       ) : (
         <>
+          <p className="muted">
+            {active && "Alerts are on for this match on this device. "}
+            Device notifications hide the score and open just before the wicket.
+          </p>
           <label className="fan-check">
             <input
               type="checkbox"
               checked={spoilerFree}
               onChange={(e) => setSpoilerFree(e.target.checked)}
             />{" "}
-            Hide wicket and score details
+            Hide wicket and score details in the scorecard
           </label>
           <div className="fan-buttons">
             <Action
@@ -957,7 +966,7 @@ export function WicketAlerts({ match, ball, user, signIn, archived, locked }) {
             >
               Stop alerts
             </button>
-            <button className="fan-action" disabled={busy} onClick={testAlert}>
+            <button className="fan-action" disabled={busy || !active} onClick={testAlert}>
               Test closed-app alert
             </button>
           </div>

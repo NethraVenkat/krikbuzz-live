@@ -912,9 +912,9 @@ test("Sportmonks feed persists real-source balls and settles predictions indepen
       const [destination, payload] = delivered.mock.calls[0].arguments;
       assert.equal(destination.endpoint, endpoint);
       assert.deepEqual(JSON.parse(payload), {
-        title: "Wicket!",
-        body: "Home 6/1 · 3.2",
-        url: "/?match=live",
+        title: "A big moment just happened",
+        body: "Open the scorecard to see it when you're ready.",
+        url: "/?match=live&at=20",
         tag: "wicket-live-21",
       });
       assert.equal((await replica.live.ball(20)).scoreAfter.runs, 6);

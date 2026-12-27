@@ -44,6 +44,6 @@ export async function notifyLiveWicket(ball, userId, delayed, onNotification) {
   const registration = await navigator.serviceWorker?.getRegistration();
   registration?.active?.postMessage({
     type: "wicket-notification",
-    notification,
+    notification: wicketNotification(ball, true),
   });
 }

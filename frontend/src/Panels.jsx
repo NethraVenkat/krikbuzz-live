@@ -234,13 +234,17 @@ export function Sync({ balls, onSync }) {
     </form>
   );
 }
-export function Ask({ balls }) {
+export function Ask({ balls, online = true }) {
   const [q, setQ] = useState(""),
     [answer, setAnswer] = useState(null),
     [busy, setBusy] = useState(false),
-    [listening, setListening] = useState(false),
-    [voiceError, setVoiceError] = useState("");
+    [voice, setVoice] = useState(""),
+    [preview, setPreview] = useState(""),
+    [voiceError, setVoiceError] = useState(""),
+    [askError, setAskError] = useState("");
   const recognition = useRef(null);
+  const request = useRef(null);
+  const listening = !!voice;
   const SpeechRecognition =
     window.SpeechRecognition || window.webkitSpeechRecognition;
   useEffect(
@@ -248,13 +252,20 @@ export function Ask({ balls }) {
       const active = recognition.current;
       recognition.current = null;
       active?.abort();
+      request.current?.abort();
     },
     [],
   );
   const b = balls.at(-1);
   function dictate() {
     if (recognition.current) {
-      recognition.current.stop();
+      try {
+        recognition.current.stop();
+        if (recognition.current) setVoice("finishing");
+      } catch {
+        cancelDictation();
+        setVoiceError("Dictation stopped. You can type your question.");
+      }
       return;
     }
     let session;
@@ -265,21 +276,26 @@ export function Ask({ balls }) {
       return;
     }
     recognition.current = session;
-    session.lang = navigator.language;
+    session.lang = navigator.language || "en";
+    session.interimResults = true;
+    let finalTranscript = "";
     session.onresult = (event) => {
       if (recognition.current !== session) return;
-      const transcript = event.results[0]?.[0]?.transcript?.trim();
-      if (transcript) {
-        setQ(transcript.slice(0, 300));
-        setAnswer(null);
-      }
+      const results = Array.from(event.results);
+      const transcript = (items) =>
+        items.map((item) => item[0]?.transcript?.trim()).filter(Boolean).join(" ").slice(0, 300);
+      finalTranscript = transcript(results.filter((item) => item.isFinal));
+      setPreview(transcript(results));
     };
     session.onerror = (event) => {
       if (recognition.current !== session) return;
-      if (event.error === "not-allowed")
+      cancelDictation();
+      if (["not-allowed", "service-not-allowed"].includes(event.error))
         setVoiceError(
           "Microphone access is disabled. You can type your question.",
         );
+      else if (event.error === "network")
+        setVoiceError("Voice input lost its connection. You can type your question.");
       else if (event.error !== "aborted")
         setVoiceError(
           "Speech recognition didn’t capture a question. Try again or type it.",
@@ -288,22 +304,43 @@ export function Ask({ balls }) {
     session.onend = () => {
       if (recognition.current !== session) return;
       recognition.current = null;
-      setListening(false);
+      setVoice("");
+      setPreview("");
+      if (finalTranscript) {
+        setQ(finalTranscript);
+        setAnswer(null);
+        setAskError("");
+      } else {
+        setVoiceError("No speech was transcribed. Try again or type your question.");
+      }
     };
     setVoiceError("");
     try {
+      setVoice("listening");
       session.start();
-      setListening(true);
     } catch {
       recognition.current = null;
+      setVoice("");
       setVoiceError(
         "Speech recognition is unavailable. You can type your question.",
       );
     }
   }
+  function cancelDictation() {
+    const session = recognition.current;
+    recognition.current = null;
+    setVoice("");
+    setPreview("");
+    session?.abort();
+  }
   async function ask(question) {
-    if (!question.trim() || busy || recognition.current || !b) return;
-    setQ(question);
+    const text = question.trim();
+    if (!text || request.current || recognition.current || !b) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setQ(text);
+    setAskError("");
+    setAnswer(null);
     setBusy(true);
     const label =
       "Innings " +
@@ -312,18 +349,25 @@ export function Ask({ balls }) {
       overs(b.scoreAfter.legalBalls) +
       " overs";
     try {
-      const text = apiMode
+      const saved = apiMode && !online;
+      const result = apiMode && !saved
         ? (
             await api("matches/demo/ask", {
-              body: { question, asOfSeq: b.seq },
+              body: { question: text, asOfSeq: b.seq },
+              signal: controller.signal,
             })
           ).answer
-        : askAt(question, balls);
-      setAnswer({ text, label });
+        : askAt(text, balls);
+      if (!controller.signal.aborted) setAnswer({ text: result, label, saved });
     } catch (e) {
-      setAnswer({ text: e.message, label });
+      if (!controller.signal.aborted) {
+        if (e instanceof TypeError || e.status >= 500)
+          setAnswer({ text: askAt(text, balls), label, saved: true });
+        else setAskError(e.message);
+      }
     } finally {
-      setBusy(false);
+      request.current = null;
+      if (!controller.signal.aborted) setBusy(false);
     }
   }
   return (
@@ -361,9 +405,11 @@ export function Ask({ balls }) {
           onChange={(e) => {
             setQ(e.target.value);
             setAnswer(null);
+            setAskError("");
           }}
           placeholder="Ask about the match…"
           maxLength={300}
+          readOnly={listening}
         />
         {SpeechRecognition && (
           <button
@@ -372,7 +418,7 @@ export function Ask({ balls }) {
             aria-label={listening ? "Stop dictation" : "Dictate question"}
             aria-pressed={listening}
             onClick={dictate}
-            disabled={busy}
+            disabled={busy || !online || voice === "finishing"}
           >
             <Mic size={17} aria-hidden="true" />
           </button>
@@ -385,13 +431,28 @@ export function Ask({ balls }) {
           <Send size={16} />
         </button>
       </form>
-      {listening && <p role="status">Listening for your question…</p>}
-      {!SpeechRecognition && <p className="muted">Voice input is unavailable in this browser. You can type your question.</p>}
+      {listening && (
+        <div className="fan-buttons">
+          <p role="status">{voice === "finishing" ? "Finishing dictation…" : "Listening for your question…"}</p>
+          <button className="fan-action" type="button" onClick={cancelDictation}>
+            Cancel dictation
+          </button>
+        </div>
+      )}
+      {preview && <p className="muted">{preview}</p>}
+      {(!SpeechRecognition || !online) && (
+        <p className="muted">
+          {!online
+            ? "Offline · Type a question about the saved scorecard."
+            : "Voice input is unavailable in this browser. You can type your question."}
+        </p>
+      )}
       {voiceError && <p role="status">{voiceError}</p>}
+      {askError && <p role="alert">{askError}</p>}
       {busy && <p role="status">Checking the match…</p>}
       {answer && (
         <div className="receipt" role="status">
-          <small>{answer.label}</small>
+          <small>{answer.saved ? "Saved scorecard · " : ""}{answer.label}</small>
           <p>{answer.text}</p>
         </div>
       )}

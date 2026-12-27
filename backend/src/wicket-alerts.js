@@ -158,16 +158,18 @@ export async function registerWicketAlerts(
         { matchId: row.match, roundId: row.round, wicket: true, seq: { $gt: 1 } },
         { sort: { seq: -1 } },
       );
-      if (!marker) throw fail(409, "This match needs a recorded wicket before you can test the replay link.");
       if (tests.has(id)) throw fail(409, "A test alert is already scheduled.");
       const timer = setTimeout(async () => {
         try {
           const current = await subs.findOne({ ...active, expiresAt: { $gt: new Date() } });
           if (!current) return;
           await sendPush(current, {
-            ...wicketNotification(marker, true),
             title: "Test alert",
-            tag: `wicket-test-${marker.matchId}-${marker.seq}`,
+            body: marker
+              ? "Open the scorecard at the delivery before a recorded wicket."
+              : "Open the scorecard. Wicket alerts are enabled on this device.",
+            url: marker ? wicketNotification(marker, true).url : "/?match=" + row.match,
+            tag: `wicket-test-${row.match}-${Date.now()}`,
           });
         } catch (error) {
           app.log.warn({ upstreamStatus: error.statusCode }, "Test Web Push failed");
@@ -210,7 +212,7 @@ export async function registerWicketAlerts(
       .batchSize(25);
     const send = async (row) => {
       try {
-        await sendPush(row, wicketNotification(ball, row.spoilerFree));
+        await sendPush(row, wicketNotification(ball, true));
         accepted++;
       } catch (error) {
         if ([404, 410].includes(error.statusCode)) {

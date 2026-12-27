@@ -210,11 +210,20 @@ export function askAt(question, balls) {
       " runs this innings."
     );
   }
-  if (/batting|crease|strike/.test(q))
-    return b.atCrease.filter(Boolean).join(" and ") + " are at the crease.";
+  if (/batting|crease|strike/.test(q)) {
+    const battersAtCrease = b.atCrease.filter(Boolean);
+    if (!battersAtCrease.length)
+      return "The saved delivery does not identify the batters at the crease.";
+    return battersAtCrease.join(" and ") +
+      (battersAtCrease.length === 1 ? " is" : " are") + " at the crease.";
+  }
+  if (/extras/.test(q)) {
+    const extras = rows.reduce((sum, ball) => sum + ball.totalRuns - ball.batRuns, 0);
+    return extras + (extras === 1 ? " extra run" : " extra runs") + " this innings.";
+  }
   if (/need|chase|target/.test(q))
     return b.target
-      ? clubs[b.team].city +
+      ? (b.teamName || clubs[b.team]?.city || b.team) +
           " need " +
           Math.max(0, b.target - b.scoreAfter.runs) +
           " from " +

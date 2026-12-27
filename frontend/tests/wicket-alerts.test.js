@@ -57,10 +57,12 @@ test("the live scorecard alerts only for fresh wickets in the subscribed round",
   await notifyLiveWicket({ ...ball, recordedAt: "2025-01-01" }, "fan", false, show);
   await notifyLiveWicket({ ...ball, wicket: false }, "fan", false, show);
   await notifyLiveWicket(ball, "fan", true, show);
+  await notifyLiveWicket(ball, "fan", false, show);
   saveWicketAlerts("live", "fan", null);
   await notifyLiveWicket(ball, "fan", false, show);
-  assert.deepEqual(displayed, [wicketNotification(ball, true)]);
+  assert.deepEqual(displayed, [wicketNotification(ball, true), wicketNotification(ball, false)]);
   assert.deepEqual(messages, [
+    { type: "wicket-notification", notification: wicketNotification(ball, true) },
     { type: "wicket-notification", notification: wicketNotification(ball, true) },
   ]);
 });
