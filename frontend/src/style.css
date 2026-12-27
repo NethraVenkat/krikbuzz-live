@@ -252,28 +252,21 @@ main,
   place-items: center;
   padding: clamp(16px, 4vw, 56px);
   background:
-    radial-gradient(ellipse at 14% 18%, #24483e, transparent 52%), #0e2327;
+    linear-gradient(115deg, #102d29ef, #12392fb5),
+    url("/stadium.jpg") center / cover;
 }
 .signin-layout {
-  width: min(100%, 1100px);
-  min-height: 584px;
+  width: min(100%, 1000px);
   display: grid;
-  grid-template-columns: minmax(0, 1.18fr) minmax(320px, 0.9fr);
-  overflow: hidden;
-  background: #f7f9f5;
-  border: 1px solid #ffffff24;
-  border-radius: 24px;
-  box-shadow: 0 26px 80px #06111380;
+  grid-template-columns: minmax(0, 1fr) minmax(310px, 43%);
+  align-items: center;
+  gap: clamp(24px, 7vw, 96px);
 }
 .signin-intro {
   display: grid;
-  align-content: end;
-  gap: 14px;
-  padding: clamp(24px, 4vw, 54px);
+  gap: 16px;
   color: #fff;
-  background:
-    linear-gradient(0deg, #071a20f8 5%, #0b2026c7 27%, #112e3433 66%),
-    #102c34 url("/stadium.jpg") 83% center / cover no-repeat;
+  text-shadow: 0 2px 16px #071b18b3;
 }
 .signin-brand {
   display: grid;
@@ -298,12 +291,16 @@ main,
 }
 .signin-card {
   min-width: 0;
-  padding: clamp(28px, 5vw, 72px);
+  padding: clamp(26px, 3.5vw, 46px);
   display: grid;
-  align-content: center;
   justify-items: start;
   gap: 17px;
   color: #1b302c;
+  background: #f7f9f5;
+  border: 1px solid #dfe8dc;
+  border-top: 3px solid #c7ee85;
+  border-radius: 20px;
+  box-shadow: 0 24px 64px #07161277;
 }
 .signin-card p {
   color: #4b655b;
@@ -317,18 +314,13 @@ main,
 }
 @media (max-width: 720px) {
   .signin-layout {
-    width: min(100%, 460px);
-    min-height: 0;
+    width: min(100%, 430px);
     grid-template-columns: minmax(0, 1fr);
-    border-radius: 18px;
+    gap: 22px;
   }
   .signin-intro {
-    min-height: 208px;
-    gap: 10px;
-    padding: 20px;
-    background-position:
-      center,
-      88% 58%;
+    gap: 9px;
+    padding-inline: 3px;
   }
   .signin-brand {
     display: flex;
@@ -343,6 +335,7 @@ main,
   .signin-card {
     padding: 22px 20px;
     gap: 14px;
+    border-radius: 16px;
   }
 }
 .signin-provider {
@@ -432,6 +425,10 @@ main,
   font-weight: 700;
   background: var(--accent);
   color: #132f23;
+}
+.signin-submit:hover:not(:disabled) {
+  background: #c4ec7a;
+  filter: none;
 }
 .signin-submit svg {
   position: absolute;
