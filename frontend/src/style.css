@@ -2896,6 +2896,10 @@ button svg {
     min-height: 100%;
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
+  .chat-layout .chat-empty {
+    min-height: 0;
+    grid-template-rows: auto;
+  }
   .picks-grid {
     grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
   }

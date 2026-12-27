@@ -831,7 +831,8 @@ export function Chat({ user, login, event, online }) {
   }, [items.at(-1)?.id]);
   async function send(e) {
     e.preventDefault();
-    if (!draft.trim() || busy) return;
+    const message = draft.trim();
+    if (!message || busy || !online) return;
     if (!user) {
       login();
       return;
@@ -841,7 +842,7 @@ export function Chat({ user, login, event, online }) {
     try {
       if (apiMode) {
         const d = await api("matches/demo/chat", {
-          body: { text: draft.trim() },
+          body: { text: message },
         });
         if (d.message?.id)
           setItems((old) => [
@@ -862,22 +863,22 @@ export function Chat({ user, login, event, online }) {
             id: crypto.randomUUID(),
             name: user.name,
             userId: user.id,
-            text: draft.trim(),
+            text: message,
             time: Date.now(),
           },
         ].slice(-120);
         save(prefix + "chat", all);
         setItems(all);
       }
-      setDraft("");
+      setDraft((current) => current.trim() === message ? "" : current);
     } catch (e) {
-      error(e.message);
+      error(e.status === 503 ? "Chat moderation is temporarily unavailable. Your message is still here. Try sending it again shortly." : e.message);
     } finally {
       setBusy(false);
     }
   }
   return (
-    <section className="card chat">
+    <section className={items.length ? "card chat" : "card chat chat-empty"}>
       <div className="cardtitle">
         <MessageCircle size={22} />
         <h2>{online ? "Live chat" : "Fan chat"}</h2>

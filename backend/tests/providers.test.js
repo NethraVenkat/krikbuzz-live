@@ -208,3 +208,25 @@ test("Dedicated Gemini moderation keeps working when commentary is rate limited"
     "moderation-model",
   ]);
 });
+
+test("Chat tries the remaining moderators after invalid output and an upstream outage", async (t) => {
+  const ai = aiService({
+    geminiKey: "fixture",
+    geminiModerationModel: "dedicated",
+    model: "shared",
+    geminiFallbackModel: "backup",
+  });
+  const called = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const model = url.split("/").at(-1).split(":")[0];
+    called.push(model);
+    if (model === "shared") return new Response(null, { status: 503 });
+    return Response.json({
+      candidates: [{ content: { parts: [
+        { text: JSON.stringify(model === "dedicated" ? "unknown" : "allow") },
+      ] } }],
+    });
+  });
+  assert.equal(await ai.moderate("That was a great boundary."), true);
+  assert.deepEqual(called, ["dedicated", "shared", "backup"]);
+});
