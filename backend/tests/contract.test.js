@@ -436,7 +436,7 @@ test("provider-backed signup uses Firebase identity and Atlas-owned roles", asyn
   }
 });
 
-test("Google sign-in requires a verified Google identity and keeps roles in MongoDB", async (t) => {
+test("Browser sign-in accepts configured provider identities and keeps roles in MongoDB", async (t) => {
   const auth = createAuth(store.db, {
     localAuth: false,
     projectId: "fixture-project",
@@ -451,12 +451,24 @@ test("Google sign-in requires a verified Google identity and keeps roles in Mong
     name: "Google Fan",
     role: "admin",
     firebase: {
-      sign_in_provider: token === "password" ? "password" : "google.com",
+      sign_in_provider: [
+        "password",
+        "github.com",
+        "microsoft.com",
+        "anonymous",
+      ].includes(token)
+        ? token
+        : "google.com",
     },
   }));
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ users: [{ localId: uid }] }),
-  );
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.includes("accounts:createAuthUri")) {
+      return JSON.parse(options.body).providerId === "github.com"
+        ? Response.json({ authUri: "https://github.example.test/authorize" })
+        : new Response(null, { status: 400 });
+    }
+    return Response.json({ users: [{ localId: uid }] });
+  });
   try {
     await assert.rejects(auth.authenticateGoogle("password"), {
       statusCode: 401,
@@ -473,6 +485,19 @@ test("Google sign-in requires a verified Google identity and keeps roles in Mong
       role: "fan",
     });
     assert.equal((await auth.verify(token)).role, "fan");
+    for (const method of ["password", "github.com", "microsoft.com"]) {
+      const session = await auth.authenticateWeb(method);
+      assert.equal(session.user.id, uid);
+      assert.equal(session.user.role, "fan");
+    }
+    await assert.rejects(auth.authenticateWeb("anonymous"), {
+      statusCode: 401,
+    });
+    assert.deepEqual(await auth.browserSignInMethods(), [
+      "google.com",
+      "password",
+      "github.com",
+    ]);
   } finally {
     await auth.close();
   }
@@ -580,49 +605,68 @@ test("simulator writers with the same cached cursor commit consecutive balls", a
   }
 });
 
-test("Redis forwards moderated chat between two independent gateways", {
-  skip: !process.env.TEST_REDIS_URL,
-}, async () => {
-  const shared = { ...settings, redisUrl: process.env.TEST_REDIS_URL };
-  const options = { simulate: false, worker: false };
-  const sender = await buildApp(shared, options);
-  let receiver, socket;
-  try {
-    receiver = await buildApp(shared, options);
-    const origin = await receiver.app.listen({ host: "127.0.0.1", port: 0 });
-    const since = (await store.head()).seq;
-    socket = new WebSocket(origin.replace("http:", "ws:") + "/ws?matchId=demo&ready=1&since=" + since);
-    const ready = once(socket, "message");
-    await once(socket, "open");
-    assert.equal(JSON.parse((await ready)[0]).type, "ready");
-    const { token } = (
-      await sender.app.inject({
-        method: "POST",
-        url: "/api/auth/signup",
-        payload: { email: "redis-fan@example.test", password: "test-password", name: "Redis fan" },
-      })
-    ).json();
-    const message = once(socket, "message");
-    const text = "What a spell of bowling";
-    assert.equal((await sender.app.inject({
-      method: "POST",
-      url: "/api/matches/demo/chat",
-      headers: { authorization: "Bearer " + token },
-      payload: { text },
-    })).statusCode, 201);
-    const [raw] = await Promise.race([
-      message,
-      delay(5000, undefined, { ref: false }).then(() => { throw Error("Redis chat event was not delivered"); }),
-    ]);
-    const event = JSON.parse(raw);
-    assert.equal(event.type, "chat");
-    assert.equal(event.message.text, text);
-  } finally {
-    socket?.terminate();
-    await receiver?.app.close();
-    await sender.app.close();
-  }
-});
+test(
+  "Redis forwards moderated chat between two independent gateways",
+  {
+    skip: !process.env.TEST_REDIS_URL,
+  },
+  async () => {
+    const shared = { ...settings, redisUrl: process.env.TEST_REDIS_URL };
+    const options = { simulate: false, worker: false };
+    const sender = await buildApp(shared, options);
+    let receiver, socket;
+    try {
+      receiver = await buildApp(shared, options);
+      const origin = await receiver.app.listen({ host: "127.0.0.1", port: 0 });
+      const since = (await store.head()).seq;
+      socket = new WebSocket(
+        origin.replace("http:", "ws:") +
+          "/ws?matchId=demo&ready=1&since=" +
+          since,
+      );
+      const ready = once(socket, "message");
+      await once(socket, "open");
+      assert.equal(JSON.parse((await ready)[0]).type, "ready");
+      const { token } = (
+        await sender.app.inject({
+          method: "POST",
+          url: "/api/auth/signup",
+          payload: {
+            email: "redis-fan@example.test",
+            password: "test-password",
+            name: "Redis fan",
+          },
+        })
+      ).json();
+      const message = once(socket, "message");
+      const text = "What a spell of bowling";
+      assert.equal(
+        (
+          await sender.app.inject({
+            method: "POST",
+            url: "/api/matches/demo/chat",
+            headers: { authorization: "Bearer " + token },
+            payload: { text },
+          })
+        ).statusCode,
+        201,
+      );
+      const [raw] = await Promise.race([
+        message,
+        delay(5000, undefined, { ref: false }).then(() => {
+          throw Error("Redis chat event was not delivered");
+        }),
+      ]);
+      const event = JSON.parse(raw);
+      assert.equal(event.type, "chat");
+      assert.equal(event.message.text, text);
+    } finally {
+      socket?.terminate();
+      await receiver?.app.close();
+      await sender.app.close();
+    }
+  },
+);
 
 test("Sportmonks feed persists real-source balls and settles predictions independently", async (t) => {
   const replica = await buildApp(

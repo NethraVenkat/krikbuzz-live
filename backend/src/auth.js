@@ -17,6 +17,12 @@ import { getAuth } from "firebase-admin/auth";
 import { fail } from "./store.js";
 const scrypt = promisify(derive);
 const digest = (value) => createHash("sha256").update(value).digest("hex");
+const browserProviders = new Set([
+  "google.com",
+  "github.com",
+  "microsoft.com",
+  "password",
+]);
 const safeUser = (p) => ({
   id: p._id,
   name: p.name,
@@ -194,34 +200,81 @@ export function createAuth(db, settings) {
       user: safeUser(await profiles.findOne({ _id: uid })),
     };
   }
-  return {
-    async authenticateGoogle(token) {
-      if (local) throw fail(503, "Google sign-in requires Firebase.");
-      const identity = await verifyFirebase(token);
-      if (
-        identity.firebase?.sign_in_provider !== "google.com" ||
-        !identity.email_verified ||
-        !identity.email
-      )
-        throw fail(401, "Sign in with a verified Google account.");
-      try {
-        const user = await profile(
-          identity.uid,
-          identity.email.toLowerCase(),
-          typeof identity.name === "string"
-            ? identity.name.trim().slice(0, 60)
-            : "",
+  async function browserAuthentication(token, googleOnly = false) {
+    if (local) throw fail(503, "This sign-in method requires Firebase.");
+    const identity = await verifyFirebase(token);
+    const method = identity.firebase?.sign_in_provider;
+    if (
+      !browserProviders.has(method) ||
+      (googleOnly && method !== "google.com") ||
+      (method === "google.com" && !identity.email_verified) ||
+      typeof identity.email !== "string" ||
+      !identity.email
+    )
+      throw fail(
+        401,
+        "Sign in using a supported Krikbuzz account with an email address.",
+      );
+    try {
+      const user = await profile(
+        identity.uid,
+        identity.email.toLowerCase(),
+        typeof identity.name === "string"
+          ? identity.name.trim().slice(0, 60)
+          : "",
+      );
+      return { token, user };
+    } catch (error) {
+      if (error.code === 11000)
+        throw fail(
+          409,
+          "This email is linked to a different Krikbuzz account.",
         );
-        return { token, user };
-      } catch (error) {
-        if (error.code === 11000)
-          throw fail(
-            409,
-            "This email is linked to a different Krikbuzz account.",
-          );
-        throw error;
-      }
-    },
+      throw error;
+    }
+  }
+  let discovery,
+    refreshProvidersAt = 0;
+  function browserSignInMethods() {
+    if (!discovery || Date.now() >= refreshProvidersAt) {
+      refreshProvidersAt = Date.now() + 300000;
+      const endpoint =
+        "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=" +
+        encodeURIComponent(settings.firebaseKey);
+      discovery = Promise.all(
+        ["github.com", "microsoft.com"].map(async (providerId) => {
+          try {
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                providerId,
+                continueUri:
+                  "https://" +
+                  settings.projectId +
+                  ".firebaseapp.com/__/auth/handler",
+              }),
+              signal: AbortSignal.timeout(2500),
+            });
+            if (response.ok && (await response.json()).authUri)
+              return providerId;
+          } catch {
+            return null;
+          }
+          return null;
+        }),
+      ).then((methods) => [
+        "google.com",
+        "password",
+        ...methods.filter(Boolean),
+      ]);
+    }
+    return discovery;
+  }
+  return {
+    authenticateGoogle: (token) => browserAuthentication(token, true),
+    authenticateWeb: browserAuthentication,
+    browserSignInMethods,
     async authenticate(signup, { email, password, name }) {
       email = email.trim().toLowerCase();
       if (local) {

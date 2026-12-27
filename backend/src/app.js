@@ -186,16 +186,28 @@ export async function buildApp(settings, options = {}) {
       revision: process.env.RENDER_GIT_COMMIT || "local",
       authVerification: "firebase-public-keys",
     }));
+    function authConfig() {
+      return {
+        apiKey: settings.firebaseKey,
+        authDomain: settings.projectId + ".firebaseapp.com",
+        projectId: settings.projectId,
+      };
+    }
+    app.get("/api/auth/config", async (_req, reply) => {
+      reply.header("Cache-Control", "no-store");
+      if (settings.localAuth) return { required: false };
+      return {
+        required: true,
+        firebase: authConfig(),
+        methods: await auth.browserSignInMethods(),
+      };
+    });
     app.get("/api/auth/google/config", async (_req, reply) => {
       reply.header("Cache-Control", "no-store");
       if (settings.localAuth) return { required: false };
       return {
         required: true,
-        firebase: {
-          apiKey: settings.firebaseKey,
-          authDomain: settings.projectId + ".firebaseapp.com",
-          projectId: settings.projectId,
-        },
+        firebase: authConfig(),
       };
     });
     app.post(
@@ -206,6 +218,18 @@ export async function buildApp(settings, options = {}) {
       },
       async (req, reply) => {
         const result = await auth.authenticateGoogle(req.body.idToken);
+        reply.clearCookie("krikbuzz_refresh", cookies);
+        return reply.header("Cache-Control", "no-store").send(result);
+      },
+    );
+    app.post(
+      "/api/auth/session",
+      {
+        schema: { body: shape({ idToken: str(1, 12000) }) },
+        config: authLimit,
+      },
+      async (req, reply) => {
+        const result = await auth.authenticateWeb(req.body.idToken);
         reply.clearCookie("krikbuzz_refresh", cookies);
         return reply.header("Cache-Control", "no-store").send(result);
       },

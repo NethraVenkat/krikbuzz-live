@@ -58,7 +58,7 @@ Connect this repository to Render as a Docker web service, or use its Blueprint.
 | `GEMINI_FALLBACK_MODEL` | Optional backup Gemini model when the primary is rate-limited. An empty value disables fallback. |
 | `GEMINI_MODERATION_MODEL` | Dedicated chat moderation model. Defaults to Gemini Helium. An empty value uses the shared models. |
 
-Enable Google in Firebase Authentication and add your public hostname under Authorized domains. The production browser asks for Google sign-in before it starts the match centre. Enable Email/Password for the signup, login, and reset API contract. Allow the hosting region’s outbound addresses in Atlas and set the health-check path to `/api/health`. Render’s free service may pause when idle.
+Enable Google and Email/Password in Firebase Authentication and add your public hostname under Authorized domains. The browser supports signing in with Google, creating an email/password account, and password reset. GitHub and Microsoft buttons appear when their OAuth clients are configured in Firebase. Set each provider’s callback to `https://FIREBASE_PROJECT_ID.firebaseapp.com/__/auth/handler`. Allow the hosting region’s outbound addresses in Atlas and set the health-check path to `/api/health`. Render’s free service may pause when idle.
 
 The [availability workflow](https://github.com/NethraVenkat/krikbuzz-live/actions/workflows/live-availability.yml) checks the public URL hourly through January 31, 2027 UTC. This leaves the service free to sleep between visits and limits unattended simulator writes. Cold starts and provider capacity still apply.
 
@@ -75,7 +75,7 @@ Without an Admin service account, the backend verifies Firebase ID tokens using 
 
 ### Test logins
 
-- Public browser. Open the live URL in an incognito window and select **Continue with Google**. Any eligible Google account signs in as a fan.
+- Public browser. Open the live URL in an incognito window. Choose **Continue with Google** or create an email/password account. New accounts start as fans. GitHub and Microsoft appear when enabled in the Firebase project.
 - API contract. Create a disposable test account with `POST /api/auth/signup`, then use the same email and password with `POST /api/auth/login`. Use its returned bearer token for protected routes.
 - Local fan and administrator. Run the contract suite to create isolated test fixtures for both roles. For manual local tests, create a fan and run `node --env-file=.env scripts/grant-admin.js EXISTING_UID` from `backend` to promote that test identity.
 

@@ -39,7 +39,7 @@ try {
       path = url.pathname;
     let status = 200,
       body = {};
-    if (path === "/api/auth/google/config") {
+    if (path === "/api/auth/config") {
       body = { required: false };
     } else if (path === "/api/matches") {
       body = [
@@ -111,21 +111,14 @@ try {
     waitUntil: "domcontentloaded",
     timeout: 60000,
   });
-  try {
-    await page
-      .getByText("Connected", { exact: true })
-      .first()
-      .waitFor({ timeout: 60000 });
-  } catch (error) {
-    console.error(
-      JSON.stringify({
-        bootstrappedAt,
-        replays,
-        status: await page.locator(".status").allTextContents(),
-      }),
-    );
-    throw error;
-  }
+  let connection;
+  const deadline = Date.now() + 20000;
+  do {
+    connection = (await page.locator(".status").allTextContents())[0]?.trim();
+    if (connection === "Connected") break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  } while (Date.now() < deadline);
+  assert.equal(connection, "Connected");
   assert.equal(bootstrappedAt, initialSeq);
   assert.ok(!replays.includes(0));
   await page

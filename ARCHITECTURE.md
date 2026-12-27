@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    Fan[React match centre] -->|Google sign-in| Firebase[Firebase Authentication]
+    Fan[React match centre] -->|OAuth or email and password| Firebase[Firebase Authentication]
     Fan -->|REST with bearer token for writes| API[Fastify API]
     Fan <-->|WebSocket with last sequence| Hub[WebSocket hub]
     Simulator[Demo ball simulator] --> Store[MongoDB Atlas]
@@ -21,7 +21,7 @@ flowchart LR
     Hub --> Push[Web Push]
 ```
 
-Render serves the frontend, REST routes, hub, simulator, provider poller, and Gemini workers from one Docker web service. Firebase handles identity. The API validates Firebase ID tokens and loads roles from Atlas. Google sign-in gates the web app. The email/password endpoints remain available for the published API contract.
+Render serves the frontend, REST routes, hub, simulator, provider poller, and Gemini workers from one Docker web service. Firebase handles Google and email sign-in, plus GitHub and Microsoft when an OAuth client is configured. The API validates Firebase ID tokens and loads roles from Atlas. The email/password endpoints remain available for the published API contract.
 
 ## Data model
 
@@ -56,3 +56,12 @@ MongoDB commits a delivery and its related prediction changes before the hub sen
 - MongoDB is the durable replay source. Redis can wake multiple gateways quickly, with persisted sequence reconciliation covering missed signals. The public deployment uses one gateway.
 - At large audiences, the first pressure points are open sockets, gateway egress, and simultaneous reconnect reads. Separate the producer and API from regional gateways, fan out through a shared signal bus, and cache hot replay chunks before sizing for 100,000 concurrent viewers.
 - The live adapter supports ordinary two-innings T20. Revised targets and super overs need dedicated scoring logic.
+
+## Walkthrough
+
+| Question | Code to read |
+| --- | --- |
+| How does a phone recover after losing its connection? | Follow the browser cursor and `ready` acknowledgement in [transport.js](frontend/src/transport.js), then trace replay and buffered events in [hub.js](backend/src/hub.js). |
+| How do you stop Gemini inventing a cricket statistic? | In [ai.js](backend/src/ai.js), follow the intent allowlist to the calculation from stored balls. Check the bounded commentary choices and the worker’s separate job path. |
+| What breaks first at 100,000 viewers? | In [hub.js](backend/src/hub.js), inspect socket fan-out and the send buffer. Explain why more gateways and replay caching are required, and show the current single-instance load measurements. |
+| What prevents an early pick or an account from becoming admin? | Trace the prediction transaction and unique index in [store.js](backend/src/store.js). Then trace verified identity and server-owned roles in [auth.js](backend/src/auth.js). |
