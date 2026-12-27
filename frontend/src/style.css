@@ -255,8 +255,33 @@ main,
     linear-gradient(115deg, #102d29ef, #12392fb5),
     url("/stadium.jpg") center / cover;
 }
+.signin-layout {
+  width: min(100%, 840px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 410px);
+  align-items: center;
+  gap: clamp(24px, 6vw, 72px);
+}
+.signin-intro {
+  display: grid;
+  gap: 12px;
+  color: #f3ffe4;
+}
+.signin-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.signin-brand h1 {
+  font-size: clamp(38px, 6vw, 66px);
+}
+.signin-intro p {
+  max-width: 31ch;
+  color: #e2eee3;
+  font-size: clamp(15px, 1.5vw, 18px);
+}
 .signin-card {
-  width: min(100%, 410px);
+  min-width: 0;
   padding: clamp(20px, 6vw, 34px);
   display: grid;
   justify-items: start;
@@ -270,9 +295,23 @@ main,
 .signin-card p {
   color: #c6daca;
 }
-.signin-card h1 {
-  font-size: clamp(42px, 9vw, 62px);
+.signin-card h2 {
+  font: 800 clamp(32px, 4vw, 43px) / 1.05 var(--display);
   color: #f3ffe4;
+}
+@media (max-width: 650px) {
+  .signin-layout {
+    width: min(100%, 410px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .signin-intro {
+    gap: 8px;
+  }
+  .signin-brand img {
+    width: 36px;
+    height: 36px;
+  }
 }
 .google-button {
   width: 100%;

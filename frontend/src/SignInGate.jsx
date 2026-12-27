@@ -245,141 +245,158 @@ export default function SignInGate({ children }) {
   if (user) return children({ user, logout });
   return (
     <main className="signin-screen">
-      <section className="signin-card" aria-labelledby="signin-title">
-        <img src="/mark.svg" width="48" height="48" alt="" />
-        <h1 id="signin-title">
-          {mode === "create"
-            ? "Create your account"
-            : mode === "reset"
-              ? "Reset your password"
-              : "Krikbuzz Live"}
-        </h1>
-        {auth ? (
-          <>
-            {checking && <p role="status">Checking your session…</p>}
-            {mode === "login" && (
-              <div className="social-signin">
-                {methods.includes("google.com") && (
-                  <button
-                    className="google-button"
-                    onClick={() => loginWithProvider("google.com")}
-                    disabled={checking || busy}
-                  >
-                    <GoogleMark /> Continue with Google
+      <div className="signin-layout">
+        <section className="signin-intro" aria-labelledby="signin-brand">
+          <div className="signin-brand">
+            <img src="/mark.svg" width="48" height="48" alt="" />
+            <h1 id="signin-brand">Krikbuzz Live</h1>
+          </div>
+          <p>
+            Follow cricket ball by ball, predict the next over, and chat with
+            other fans.
+          </p>
+        </section>
+        <section className="signin-card" aria-labelledby="signin-title">
+          <h2 id="signin-title">
+            {mode === "create"
+              ? "Create your account"
+              : mode === "reset"
+                ? "Reset your password"
+                : "Sign in"}
+          </h2>
+          {auth ? (
+            <>
+              {checking && <p role="status">Checking your session…</p>}
+              {mode === "login" && (
+                <div className="social-signin">
+                  {methods.includes("google.com") && (
+                    <button
+                      className="google-button"
+                      onClick={() => loginWithProvider("google.com")}
+                      disabled={checking || busy}
+                    >
+                      <GoogleMark /> Continue with Google
+                    </button>
+                  )}
+                  {methods.includes("github.com") && (
+                    <button
+                      className="google-button"
+                      onClick={() => loginWithProvider("github.com")}
+                      disabled={checking || busy}
+                    >
+                      <Github size={18} aria-hidden="true" /> Continue with
+                      GitHub
+                    </button>
+                  )}
+                  {methods.includes("microsoft.com") && (
+                    <button
+                      className="google-button"
+                      onClick={() => loginWithProvider("microsoft.com")}
+                      disabled={checking || busy}
+                    >
+                      <span className="microsoft-mark" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                        <i />
+                      </span>{" "}
+                      Continue with Microsoft
+                    </button>
+                  )}
+                </div>
+              )}
+              {mode === "login" && methods.length > 1 && (
+                <p className="signin-divider">or use email</p>
+              )}
+              <form className="signin-form" onSubmit={submitEmail}>
+                <fieldset disabled={checking || busy}>
+                  {mode === "create" && (
+                    <label>
+                      Display name
+                      <input
+                        name="name"
+                        autoComplete="name"
+                        maxLength={60}
+                        required
+                      />
+                    </label>
+                  )}
+                  <label>
+                    Email
+                    <input
+                      name="email"
+                      type="email"
+                      autoComplete={mode === "login" ? "username" : "email"}
+                      maxLength={254}
+                      required
+                    />
+                  </label>
+                  {mode !== "reset" && (
+                    <label>
+                      Password
+                      <input
+                        name="password"
+                        type="password"
+                        autoComplete={
+                          mode === "create"
+                            ? "new-password"
+                            : "current-password"
+                        }
+                        minLength={mode === "create" ? 6 : undefined}
+                        maxLength={256}
+                        required
+                      />
+                    </label>
+                  )}
+                  <button type="submit" className="signin-submit">
+                    {busy
+                      ? "Please wait…"
+                      : mode === "create"
+                        ? "Create account"
+                        : mode === "reset"
+                          ? "Send reset link"
+                          : "Sign in"}
                   </button>
-                )}
-                {methods.includes("github.com") && (
-                  <button
-                    className="google-button"
-                    onClick={() => loginWithProvider("github.com")}
-                    disabled={checking || busy}
-                  >
-                    <Github size={18} aria-hidden="true" /> Continue with GitHub
-                  </button>
-                )}
-                {methods.includes("microsoft.com") && (
-                  <button
-                    className="google-button"
-                    onClick={() => loginWithProvider("microsoft.com")}
-                    disabled={checking || busy}
-                  >
-                    <span className="microsoft-mark" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                      <i />
-                    </span>{" "}
-                    Continue with Microsoft
+                </fieldset>
+              </form>
+              <div className="signin-links">
+                {mode === "login" ? (
+                  <>
+                    <button
+                      onClick={() => changeMode("create")}
+                      disabled={busy}
+                    >
+                      Create an account
+                    </button>
+                    <button onClick={() => changeMode("reset")} disabled={busy}>
+                      Forgot password?
+                    </button>
+                  </>
+                ) : (
+                  <button onClick={() => changeMode("login")} disabled={busy}>
+                    Back to sign in
                   </button>
                 )}
               </div>
-            )}
-            {mode === "login" && methods.length > 1 && (
-              <p className="signin-divider">or use email</p>
-            )}
-            <form className="signin-form" onSubmit={submitEmail}>
-              <fieldset disabled={checking || busy}>
-                {mode === "create" && (
-                  <label>
-                    Display name
-                    <input
-                      name="name"
-                      autoComplete="name"
-                      maxLength={60}
-                      required
-                    />
-                  </label>
-                )}
-                <label>
-                  Email
-                  <input
-                    name="email"
-                    type="email"
-                    autoComplete={mode === "login" ? "username" : "email"}
-                    maxLength={254}
-                    required
-                  />
-                </label>
-                {mode !== "reset" && (
-                  <label>
-                    Password
-                    <input
-                      name="password"
-                      type="password"
-                      autoComplete={
-                        mode === "create" ? "new-password" : "current-password"
-                      }
-                      minLength={mode === "create" ? 6 : undefined}
-                      maxLength={256}
-                      required
-                    />
-                  </label>
-                )}
-                <button type="submit" className="signin-submit">
-                  {busy
-                    ? "Please wait…"
-                    : mode === "create"
-                      ? "Create account"
-                      : mode === "reset"
-                        ? "Send reset link"
-                        : "Sign in"}
-                </button>
-              </fieldset>
-            </form>
-            <div className="signin-links">
-              {mode === "login" ? (
-                <>
-                  <button onClick={() => changeMode("create")} disabled={busy}>
-                    Create an account
-                  </button>
-                  <button onClick={() => changeMode("reset")} disabled={busy}>
-                    Forgot password?
-                  </button>
-                </>
-              ) : (
-                <button onClick={() => changeMode("login")} disabled={busy}>
-                  Back to sign in
-                </button>
-              )}
-            </div>
-          </>
-        ) : checking ? (
-          <p role="status">Connecting to sign-in…</p>
-        ) : (
-          <button
-            className="google-button"
-            onClick={() => setAttempt((value) => value + 1)}
-          >
-            Retry sign-in
-          </button>
-        )}
-        {error && (
-          <p className="signin-error" role="alert">
-            {error}
-          </p>
-        )}
-        {message && <p role="status">{message}</p>}
-      </section>
+            </>
+          ) : checking ? (
+            <p role="status">Connecting to sign-in…</p>
+          ) : (
+            <button
+              className="google-button"
+              onClick={() => setAttempt((value) => value + 1)}
+            >
+              Retry sign-in
+            </button>
+          )}
+          {error && (
+            <p className="signin-error" role="alert">
+              {error}
+            </p>
+          )}
+          {message && <p role="status">{message}</p>}
+        </section>
+      </div>
     </main>
   );
 }
