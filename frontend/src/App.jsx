@@ -730,9 +730,6 @@ function MatchCentre({ matches, webSession }) {
         ? feed.player.url
         : undefined,
     videoKey: "krikbuzz.replay.youtube." + (matchId === "live" ? "real" : "simulation"),
-    liveVideoStatus: matchId === "live" && providerStatus === "live"
-      ? "Live video unavailable. This is a replay."
-      : "No live yet. This is a replay.",
   };
   const replayPlayer = videoSettings.playerUrl;
   useEffect(() => save(prefix + "view", ownView?.replayOnly ? null : ownView), [ownView]);

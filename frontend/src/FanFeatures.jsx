@@ -32,15 +32,16 @@ function Action({ icon: Icon, children, ...props }) {
 
 const archivedBroadcast = "uhxpoob6-h4";
 
-function MatchVideo({ playerUrl, videoKey, liveVideoStatus, onScoreReplay }) {
+function MatchVideo({ playerUrl, videoKey, onScoreReplay }) {
   const [saved, setSaved] = useState(() => read(videoKey, ""));
   const [input, setInput] = useState(saved || "");
   const [error, setError] = useState("");
   const videoOptions = useRef(null);
   const customPlayer = youtubeEmbed(saved || "");
   const officialPlayer = youtubeEmbed(playerUrl) || playerUrl;
-  const archive = !officialPlayer && !customPlayer && saved !== false;
-  const source = officialPlayer || customPlayer || (archive ? youtubeEmbed(archivedBroadcast) : null);
+  const archive = !officialPlayer && !customPlayer;
+  const source =
+    officialPlayer || customPlayer || youtubeEmbed(archivedBroadcast);
   function setVideo(event) {
     event.preventDefault();
     if (!youtubeEmbed(input)) {
@@ -64,36 +65,18 @@ function MatchVideo({ playerUrl, videoKey, liveVideoStatus, onScoreReplay }) {
           YouTube broadcast · Plays independently of the score timeline.
         </p>
       )}
-      {source ? (
-        <iframe
-          className="replay-live-player"
-          src={source}
-          title={
-            officialPlayer
-              ? "Official live cricket telecast"
-              : "YouTube cricket player"
-          }
-          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-        />
-      ) : (
-        <>
-          <p className="replay-video-note" role="status">
-            {liveVideoStatus}
-          </p>
-          <video
-            className="replay-live-player"
-            aria-label="Simulated cricket replay"
-            src="/simulation-replay.mp4"
-            controls
-            autoPlay
-            muted
-            loop
-            playsInline
-          />
-        </>
-      )}
+      <iframe
+        className="replay-live-player"
+        src={source}
+        title={
+          officialPlayer
+            ? "Official live cricket telecast"
+            : "YouTube cricket player"
+        }
+        allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
       {!officialPlayer && (
         <details className="replay-video-options" ref={videoOptions}>
           <summary>
@@ -113,28 +96,14 @@ function MatchVideo({ playerUrl, videoKey, liveVideoStatus, onScoreReplay }) {
             <button className="fan-action" type="submit">
               Play in Replay
             </button>
-            {source && (
-              <button
-                className="fan-action"
-                type="button"
-                onClick={() => {
-                  save(videoKey, false);
-                  setSaved(false);
-                  setInput("");
-                  setError("");
-                  videoOptions.current.open = false;
-                }}
-              >
-                Use demo video
-              </button>
-            )}
-            {saved === false && (
+            {customPlayer && (
               <button
                 className="fan-action"
                 type="button"
                 onClick={() => {
                   save(videoKey, "");
                   setSaved("");
+                  setInput("");
                   setError("");
                   videoOptions.current.open = false;
                 }}
@@ -170,7 +139,6 @@ export function ReplayTimeline({
   playerUrl,
   videoKey,
   reviewThrough,
-  liveVideoStatus,
   watchUrl,
   watchLabel,
 }) {
@@ -182,7 +150,6 @@ export function ReplayTimeline({
             key={videoKey}
             playerUrl={playerUrl}
             videoKey={videoKey}
-            liveVideoStatus={liveVideoStatus}
           />
         )}
         <p className="muted">Deliveries will appear here when play starts.</p>
@@ -224,7 +191,6 @@ export function ReplayTimeline({
           key={videoKey}
           playerUrl={playerUrl}
           videoKey={videoKey}
-          liveVideoStatus={liveVideoStatus}
           onScoreReplay={
             canSeek && rows.length > 1
               ? () => onSeek(rows[0].seq, { play: true, replayOnly: true })

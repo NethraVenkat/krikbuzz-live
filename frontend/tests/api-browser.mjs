@@ -293,9 +293,6 @@ try {
   await page.getByRole("link", { name: "Simulation", exact: true }).click();
   assert.match(await replay.locator("iframe").getAttribute("src"), /Az52B-vdUsw/);
   await replay.getByText("Change YouTube video", { exact: true }).click();
-  await replay.getByRole("button", { name: "Use demo video" }).click();
-  await replay.locator("video").waitFor();
-  await replay.getByText("Play a YouTube live stream or replay", { exact: true }).click();
   await replay.getByRole("button", { name: "Use cricket replay" }).click();
   assert.match(await replay.locator("iframe").getAttribute("src"), /uhxpoob6-h4/);
 
