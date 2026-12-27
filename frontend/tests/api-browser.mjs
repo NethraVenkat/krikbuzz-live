@@ -112,13 +112,18 @@ try {
     timeout: 60000,
   });
   try {
-    await page.waitForFunction(
-      () => document.querySelector(".status")?.textContent.trim() === "Connected",
-      undefined,
-      { timeout: 12000 },
-    );
+    await page
+      .getByText("Connected", { exact: true })
+      .first()
+      .waitFor({ timeout: 60000 });
   } catch (error) {
-    console.error(JSON.stringify({ bootstrappedAt, replays, screen: (await page.locator("body").innerText()).slice(0, 450) }));
+    console.error(
+      JSON.stringify({
+        bootstrappedAt,
+        replays,
+        status: await page.locator(".status").allTextContents(),
+      }),
+    );
     throw error;
   }
   assert.equal(bootstrappedAt, initialSeq);

@@ -1066,7 +1066,19 @@ button svg {
     gap: 7px;
   }
 }
-@media (841px <= width <= 900px) {
+@media (841px <= width <= 1150px) {
+  .headinner {
+    gap: 16px;
+  }
+  .headtools {
+    gap: 9px;
+  }
+  .topnav {
+    gap: 2px;
+  }
+  .topnav a {
+    padding-inline: 8px;
+  }
   .topnav a svg,
   .calendar-nav {
     display: none;
