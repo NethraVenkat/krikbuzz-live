@@ -4,14 +4,22 @@
 html {
   color-scheme: light;
 }
+:root {
+  --ink: #14272b;
+  --panel: #14272d;
+  --border: #d9e2df;
+  --accent: #d3f68f;
+  --display: "Barlow Condensed", "Arial Narrow", "Segoe UI", sans-serif;
+}
 body {
   margin: 0;
   font:
-    15px/1.5 "Segoe UI",
+    15px/1.45 "Instrument Sans",
+    "Segoe UI",
     Arial,
     sans-serif;
-  color: #1a302a;
-  background: #f2f5f0;
+  color: var(--ink);
+  background: #eef2f0;
   -webkit-font-smoothing: antialiased;
 }
 button,
@@ -48,8 +56,8 @@ h3 {
   line-height: 1.16;
 }
 h1 {
-  font-size: clamp(27px, 3vw, 38px);
-  letter-spacing: -0.05em;
+  font: 800 clamp(32px, 3vw, 43px)/0.98 var(--display);
+  letter-spacing: -0.018em;
 }
 h2 {
   font-size: 21px;
@@ -71,8 +79,8 @@ button:hover:not(:disabled) {
   filter: brightness(0.95);
 }
 header {
-  background: #fff;
-  border-bottom: 1px solid #dce3db;
+  background: #12272b;
+  border-bottom: 1px solid #273c3e;
 }
 main,
 .headinner {
@@ -127,27 +135,34 @@ main,
   gap: 7px;
   align-items: center;
   border-radius: 8px;
-  color: #64726c;
+  color: #c6d6ce;
   text-decoration: none;
   white-space: nowrap;
 }
 .topnav a.active {
-  background: #edf3e8;
-  color: #244b37;
+  background: #d4f696;
+  color: #152c26;
+}
+.topnav a:not(.active):hover {
+  background: #233a3d;
+  color: white;
 }
 .headtools {
   margin-left: auto;
   gap: 15px;
 }
 .asknav {
-  border: 1px solid #d4dfd3;
+  border: 1px solid #4b5d59;
   border-radius: 25px;
   padding: 8px 14px;
   gap: 8px;
   font-size: 13px;
   font-weight: 650;
+  color: #f5f8ee;
 }
-.asknav svg,
+.asknav svg {
+  color: #d0f392;
+}
 .purple svg {
   color: #76669a;
 }
@@ -160,17 +175,28 @@ main,
   width: 35px;
   height: 35px;
 }
+.profile,
+.headtools .calendar-nav {
+  color: #e7f2e8;
+  background: #2a3e3e;
+}
+.headtools .calendar-nav:hover {
+  background: #385250;
+}
+.match-directory {
+  margin: 16px 0 10px;
+}
 .pagetitle {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 17px 0 11px;
+  margin: 0;
   gap: 14px;
 }
 .source-strip {
-  margin-bottom: 9px;
+  margin-top: 8px;
   padding: 4px 10px 4px 4px;
-  border: 1px solid #d9e3d8;
+  border: 1px solid var(--border);
   border-radius: 11px;
   background: #fff;
   display: flex;
@@ -196,14 +222,25 @@ main,
   white-space: nowrap;
 }
 .source-strip a[aria-current] {
-  background: #143a2b;
-  color: #f3ffdf;
+  background: #193633;
+  color: #f0ffd8;
 }
 .match-source {
   color: #486154;
   font-size: 12px;
   font-weight: 620;
   text-align: right;
+}
+@media (min-width: 841px) {
+  .match-directory {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .source-strip {
+    margin-top: 0;
+  }
 }
 .match-actions {
   display: none;
@@ -232,6 +269,10 @@ main,
 }
 .signin-card p {
   color: #c6daca;
+}
+.signin-card h1 {
+  font-size: clamp(42px, 9vw, 62px);
+  color: #f3ffe4;
 }
 .google-button {
   width: 100%;
@@ -276,22 +317,22 @@ main,
   border-radius: 16px;
   overflow: hidden;
   isolation: isolate;
-  background-color: #102c2e;
+  background-color: #10292f;
   background-image:
     linear-gradient(
       90deg,
-      rgba(4, 26, 24, 0.98),
-      rgba(8, 38, 34, 0.84) 43%,
-      rgba(6, 34, 33, 0.5) 78%
+      rgba(8, 24, 34, 0.98),
+      rgba(12, 32, 43, 0.8) 43%,
+      rgba(7, 26, 36, 0.4) 80%
     ),
     url("/stadium.jpg");
   background-size: cover;
   background-position: center 58%;
   color: #fff;
-  box-shadow: 0 4px 12px #193a2610;
+  box-shadow: 0 8px 20px #13292b24;
 }
 .heroshade {
-  padding: 16px 23px 14px;
+  padding: 13px 21px 12px;
 }
 .herotop {
   gap: 10px;
@@ -304,10 +345,10 @@ main,
   font-weight: 750;
   font-size: 10px;
   letter-spacing: 1px;
-  color: #d9f7bc;
-  background: #1b492e;
-  padding: 4px 9px;
-  border: 1px solid #678b645e;
+  color: #def7bb;
+  background: #284338;
+  padding: 3px 8px;
+  border: 1px solid #7fa76e70;
   border-radius: 5px;
 }
 .pill i {
@@ -333,8 +374,8 @@ main,
   background: #885430;
 }
 .heroteam h2 {
-  font-size: clamp(22px, 2.2vw, 32px);
-  letter-spacing: -1.1px;
+  font-size: clamp(21px, 2.4vw, 31px);
+  letter-spacing: -0.04em;
 }
 .score {
   display: flex;
@@ -343,15 +384,14 @@ main,
   line-height: 1.06;
 }
 .score strong {
-  font-size: clamp(54px, 5.6vw, 77px);
-  font-weight: 760;
-  letter-spacing: -4.8px;
+  font: 800 clamp(61px, 6vw, 85px)/0.91 var(--display);
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
 .score em {
   font-style: normal;
-  font-weight: 350;
-  color: #c0d1c2;
+  font-weight: 700;
+  color: #b3c3bb;
   margin: 0 1px;
 }
 .score > span {
@@ -361,7 +401,7 @@ main,
 }
 .chase {
   gap: 8px;
-  color: #dcf3a1;
+  color: var(--accent);
   font-size: 16px;
   font-weight: 650;
   margin-top: 8px;
@@ -382,8 +422,8 @@ main,
   display: grid;
   gap: 3px;
   color: #e7f2e5;
-  background: #071f1cc9;
-  border: 1px solid #cdede23a;
+  background: #0f222de8;
+  border: 1px solid #b6d7cf4a;
   border-radius: 10px;
   padding: 10px 12px;
 }
@@ -395,8 +435,7 @@ main,
   line-height: 1.2;
 }
 .opponent > b {
-  font-size: 23px;
-  line-height: 1.2;
+  font: 700 29px/0.95 var(--display);
   font-variant-numeric: tabular-nums;
 }
 .opponent span {
@@ -408,7 +447,7 @@ main,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #0a2524de;
+  background: #102b30f7;
   border-top: 1px solid #ffffff29;
   padding: 8px 23px;
   gap: 10px;
@@ -496,8 +535,8 @@ aside {
 .matchtabs,
 .empty:only-child {
   background: white;
-  border: 1px solid #dce3d9;
-  border-radius: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
 }
 .card {
   padding: 21px;
@@ -507,7 +546,7 @@ aside {
   gap: 4px;
   padding: 5px;
   margin-bottom: 8px;
-  background: #e9ede6;
+  background: #dde6e1;
   border: 0;
   border-radius: 11px;
 }
@@ -523,7 +562,7 @@ aside {
 }
 .matchtabs button.selected {
   background: white;
-  color: #1d4630;
+  color: #1a4737;
   box-shadow: 0 1px 4px #30443120;
 }
 .feed {
@@ -618,7 +657,7 @@ aside {
   width: 100%;
 }
 .broadcast {
-  background: #123c32;
+  background: var(--panel);
   color: #f4f6e9;
   padding: 21px 22px;
   border-radius: 14px;
@@ -1102,8 +1141,9 @@ button svg {
     position: fixed;
     bottom: 0;
     z-index: 3;
-    background: #fff;
-    border-top: 1px solid #dbe3d7;
+    background: #f9fbf8;
+    border-top: 1px solid #d7e0dc;
+    box-shadow: 0 -3px 12px #11292a14;
     justify-content: space-around;
     inset-inline: 0;
     padding: 5px 4px max(5px, env(safe-area-inset-bottom));
@@ -1130,8 +1170,8 @@ button svg {
   .herobottom {
     padding: 8px 12px;
   }
-  .pagetitle {
-    margin: 11px 0 8px;
+  .match-directory {
+    margin: 10px 0 8px;
   }
   .status {
     font-size: 10px;
@@ -1156,16 +1196,23 @@ button svg {
     padding: 6px 9px;
   }
   .score strong {
-    font-size: clamp(39px, 12vw, 59px);
+    font-size: clamp(46px, 14vw, 67px);
   }
   .matchtabs button {
     font-size: 12px;
   }
   .matchtabs {
-    margin-bottom: 10px;
+    margin-bottom: 7px;
+  }
+  .matchtabs button {
+    min-height: 38px;
+    padding-block: 6px;
   }
   .feedhead {
-    padding: 14px;
+    padding: 11px 12px;
+  }
+  .delivery {
+    padding: 10px 12px;
   }
   .card {
     padding: 16px;
@@ -1187,6 +1234,9 @@ button svg {
   }
   .overline {
     gap: 8px;
+  }
+  .overline small {
+    white-space: nowrap;
   }
   .rr {
     gap: 5px;
@@ -1211,7 +1261,7 @@ button svg {
     justify-content: center;
     border: 1px solid #d9e3d8;
     border-radius: 8px;
-    background: white;
+    background: #f8fbf6;
     font-size: 11px;
     font-weight: 700;
     min-height: 39px;
@@ -1227,7 +1277,7 @@ button svg {
     overflow-wrap: anywhere;
   }
   .opponent > b {
-    font-size: 17px;
+    font-size: 25px;
   }
   .opponent small,
   .opponent span {
@@ -1281,6 +1331,28 @@ button svg {
     font-size: 12px;
   }
 }
+@media (max-width: 350px) {
+  .hero .overline {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .hero .ballstrip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 3px;
+  }
+  .herobottom .chip,
+  .herobottom .vacant {
+    width: 20px;
+    height: 20px;
+  }
+  .hero .rr small {
+    white-space: nowrap;
+  }
+  .matchtabs button svg {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     scroll-behavior: auto !important;
@@ -1302,6 +1374,11 @@ button svg {
   font-weight: 650;
   color: #304f3b;
   margin-right: 5px;
+}
+@media (max-width: 390px) {
+  .players {
+    font-size: 11px;
+  }
 }
 .catchup {
   display: flex;

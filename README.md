@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-A live cricket match centre with a mobile scorecard, ball-by-ball updates, next-over predictions, fan chat, and **My Broadcast**. My Broadcast lets fans align the match centre with a delayed stream and explore the score as of the last delivery they saw.
+A live cricket match centre with a mobile scorecard, ball-by-ball updates, next-over predictions, fan chat, and **My Broadcast**. My Broadcast lets fans align the match centre with a delayed stream and explore the score as of the last delivery they saw. [Open the deployed app](https://krikbuzz-live-td50.onrender.com) or read the [architecture](ARCHITECTURE.md).
 
 **Fixtures** supports searching the Sportmonks schedule, saving fixtures on this device, exporting match times, and opening completed scorecards. **Replay** adds a delivery timeline with an over picker and access to watch rooms. Enable wicket alerts from the scorecard to receive a visible alert while following a match. Web Push also attempts delivery when the scorecard is closed, subject to browser permission and delivery. Browsers with speech recognition can dictate an Ask question for review before submitting it.
 
@@ -19,7 +19,7 @@ The server polls Sportmonks every 3.5 seconds during normal operation. If the fi
 
 `GET /api/feed-status` displays the provider readiness without exposing credentials. Check it after deploying to see whether the service is waiting for coverage or whether Sportmonks rejected the token or plan.
 
-This adapter supports ordinary two-innings T20 fixtures. It applies player and batting attribution corrections in place and accepts a runs-only revision to the newest recorded ball while its over is open. The delivery identity, legal-ball count, and wickets must agree. Older team-score revisions, revised targets, and super overs require reconciliation. The last verified score remains visible while the feed is delayed.
+This adapter supports ordinary two-innings T20 fixtures. It applies verified attribution and runs corrections in place, updates the cumulative score and target, and regrades affected completed overs. The delivery identity, legal-ball count, and wickets must agree. Revised targets and super overs require separate scoring logic. The last verified score remains visible while the feed is delayed.
 
 ## Run locally
 
@@ -68,7 +68,14 @@ Without an Admin service account, the backend verifies Firebase ID tokens using 
 
 - Run `npm test` in `backend` for API, persistence, prediction locking, and WebSocket replay checks.
 - Run `npm test` and `npm run build -- --mode connected` in `frontend` for scoring tests and the production build.
+- After the connected frontend build, run `node tests/api-browser.mjs` from `frontend` for browser checks across nine viewport widths. Set `TEST_REDIS_URL` before running the backend suite to exercise Redis across two gateways.
 - Set `API_ORIGIN` to the public URL and run `npm run test:load` in `backend` to check 50 WebSocket clients against the persisted delivery log.
+
+### Test logins
+
+- Public browser. Open the live URL in an incognito window and select **Continue with Google**. Any eligible Google account signs in as a fan.
+- API contract. Create a disposable test account with `POST /api/auth/signup`, then use the same email and password with `POST /api/auth/login`. Use its returned bearer token for protected routes.
+- Local fan and administrator. Run the contract suite to create isolated test fixtures for both roles. For manual local tests, create a fan and run `node --env-file=.env scripts/grant-admin.js EXISTING_UID` from `backend` to promote that test identity.
 
 The replay endpoint is `GET /api/matches/demo/balls?since=N`. The raw WebSocket endpoint is `/ws?matchId=demo&since=N`. Authenticated writes use the bearer token returned by `POST /api/auth/signup` or `POST /api/auth/login`.
 
@@ -84,3 +91,22 @@ At larger audiences the main bottleneck is holding and serving connections on on
 - The reconnect recap groups missed deliveries by innings. Each highlight opens a replay. The question mark beside a delivery explains the scoring and chase from the recorded ball.
 - The match calendar lists recent results and upcoming T20s covered by Sportmonks. Completed fixtures can be opened as scorecards.
 - Opt in to wicket alerts per match in a browser that supports Web Push on HTTPS. Spoiler-free alerts hide the score and dismissal details. Server-side push keys live in MongoDB and are reused across deploys. Render must be running to send new alerts.
+
+## Feature status
+
+| Feature | Status |
+| --- | --- |
+| Scorecard, replay, predictions, chat, Ask | Available on the deployed site |
+| Real Sportmonks feed | Available for covered T20s. When no covered match is active, the real scorecard shows the latest verified result. |
+| Demo match | Persisted, continuously simulated while the service is awake |
+| Sub-second public WebSocket target | Ordered delivery and replay verified. Public client timing has exceeded 1 second. |
+| Innings highlights | Three grounded highlights from each completed innings when generation completes |
+| Redis scaling | Supported through `REDIS_URL`. The public free deployment uses one instance. |
+| Offline scorecard, wicket alerts, voice Ask | Implemented. Offline uses the device’s saved score. System notifications and voice depend on browser capability and permission. |
+
+## AI usage log
+
+- **Development**. Codex assisted with implementation, UI revisions, tests, documentation, and deployment checks.
+- **Per ball**. Gemini selects from commentary lines constructed from the delivery. The backend validates the result, stores the selected line, and falls back to the recorded description when generation is unavailable.
+- **Ask and summaries**. Gemini classifies supported question intents and selects summary wording. Runs, wickets, overs, extras, and leaderboard points are computed from stored data.
+- **Chat**. Gemini classifies chat messages for abuse. Obvious abuse is rejected early, and unreviewed messages stay private if the model is unavailable.

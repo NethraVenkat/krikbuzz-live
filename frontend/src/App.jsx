@@ -473,6 +473,10 @@ function LiveFeedNotice({ enabled }) {
         <a href="?match=live">Open the real match scorecard</a>
       </div>
     );
+  if (
+    ["missing_token", "waiting", "waiting_for_covered_t20"].includes(feed.state)
+  )
+    return null;
   const label = feedMessages[feed.state];
   return label ? (
     <div className="notice" role="status">
@@ -534,10 +538,17 @@ function MatchCentre({ matches, google }) {
       ].sort((a, b) => a.seq - b.seq),
     [restoredReplay, currentHistory],
   );
+  const hasConnected = useRef(false);
   const lastOnline = useRef(null),
     [missed, setMissed] = useState(null);
   useEffect(() => {
-    if (status !== "Connected" && head && lastOnline.current === null)
+    if (status === "Connected") hasConnected.current = true;
+    if (
+      (hasConnected.current || status === "Offline") &&
+      status !== "Connected" &&
+      head &&
+      lastOnline.current === null
+    )
       lastOnline.current = head;
     if (status === "Connected" && lastOnline.current !== null) {
       if (!view && head > lastOnline.current)
@@ -750,51 +761,55 @@ function MatchCentre({ matches, google }) {
         </div>
       </header>
       <main id="main">
-        <div className="pagetitle">
-          <div>
-            <h1>{page}</h1>
+        <div className="match-directory">
+          <div className="pagetitle">
+            <div>
+              <h1>{page}</h1>
+            </div>
+            {!fixturesPage && (
+              <span
+                className={
+                  "status " + (status !== "Connected" ? "warning" : "")
+                }
+                aria-label="Connection status"
+              >
+                <i />
+                {status === "Connected"
+                  ? view
+                    ? "Broadcast synced"
+                    : "Connected"
+                  : status}
+              </span>
+            )}
           </div>
-          {!fixturesPage && (
-            <span
-              className={"status " + (status !== "Connected" ? "warning" : "")}
-              aria-label="Connection status"
-            >
-              <i />
-              {status === "Connected"
-                ? view
-                  ? "Broadcast synced"
-                  : "Connected"
-                : status}
-            </span>
+          {!fixturesPage && apiMode && (
+            <div className="source-strip">
+              <nav aria-label="Match source">
+                {liveMetadata ? (
+                  <a
+                    href={matchUrl("live")}
+                    aria-current={matchId === "live" ? "true" : undefined}
+                  >
+                    <Trophy size={15} aria-hidden="true" /> Real match
+                  </a>
+                ) : (
+                  <a href={pageUrl("fixtures")}>
+                    <Trophy size={15} aria-hidden="true" /> Real fixtures
+                  </a>
+                )}
+                <a
+                  href={matchUrl("demo")}
+                  aria-current={matchId === "demo" ? "true" : undefined}
+                >
+                  <Activity size={15} aria-hidden="true" /> Simulation
+                </a>
+              </nav>
+              <span className="match-source" title={b?.matchName}>
+                {matchId === "live" ? "Sportmonks" : "Simulated score"}
+              </span>
+            </div>
           )}
         </div>
-        {!fixturesPage && apiMode && (
-          <div className="source-strip">
-            <nav aria-label="Match source">
-              {liveMetadata ? (
-                <a
-                  href={matchUrl("live")}
-                  aria-current={matchId === "live" ? "true" : undefined}
-                >
-                  <Trophy size={15} aria-hidden="true" /> Real match
-                </a>
-              ) : (
-                <a href={pageUrl("fixtures")}>
-                  <Trophy size={15} aria-hidden="true" /> Real fixtures
-                </a>
-              )}
-              <a
-                href={matchUrl("demo")}
-                aria-current={matchId === "demo" ? "true" : undefined}
-              >
-                <Activity size={15} aria-hidden="true" /> Simulation
-              </a>
-            </nav>
-            <span className="match-source" title={b?.matchName}>
-              {matchId === "live" ? "Sportmonks" : "Simulated score"}
-            </span>
-          </div>
-        )}
         {!fixturesPage && status !== "Connected" && (
           <div className="notice" role="status">
             <WifiOff size={16} />

@@ -560,6 +560,70 @@ test("a second gateway repairs a missed ball signal using persisted deliveries",
   }
 });
 
+test("simulator writers with the same cached cursor commit consecutive balls", async () => {
+  const replica = await buildApp(settings, { simulate: false, worker: false });
+  try {
+    const start = (await store.head()).seq;
+    const balls = await Promise.all([advance(true), replica.advance(true)]);
+    assert.deepEqual(
+      balls.map((ball) => ball.seq).sort((a, b) => a - b),
+      [start + 1, start + 2],
+    );
+    assert.equal((await store.head()).seq, start + 2);
+    const stored = await store.range(start).toArray();
+    assert.deepEqual(
+      stored.map((ball) => ball.seq),
+      [start + 1, start + 2],
+    );
+  } finally {
+    await replica.app.close();
+  }
+});
+
+test("Redis forwards moderated chat between two independent gateways", {
+  skip: !process.env.TEST_REDIS_URL,
+}, async () => {
+  const shared = { ...settings, redisUrl: process.env.TEST_REDIS_URL };
+  const options = { simulate: false, worker: false };
+  const sender = await buildApp(shared, options);
+  let receiver, socket;
+  try {
+    receiver = await buildApp(shared, options);
+    const origin = await receiver.app.listen({ host: "127.0.0.1", port: 0 });
+    const since = (await store.head()).seq;
+    socket = new WebSocket(origin.replace("http:", "ws:") + "/ws?matchId=demo&ready=1&since=" + since);
+    const ready = once(socket, "message");
+    await once(socket, "open");
+    assert.equal(JSON.parse((await ready)[0]).type, "ready");
+    const { token } = (
+      await sender.app.inject({
+        method: "POST",
+        url: "/api/auth/signup",
+        payload: { email: "redis-fan@example.test", password: "test-password", name: "Redis fan" },
+      })
+    ).json();
+    const message = once(socket, "message");
+    const text = "What a spell of bowling";
+    assert.equal((await sender.app.inject({
+      method: "POST",
+      url: "/api/matches/demo/chat",
+      headers: { authorization: "Bearer " + token },
+      payload: { text },
+    })).statusCode, 201);
+    const [raw] = await Promise.race([
+      message,
+      delay(5000, undefined, { ref: false }).then(() => { throw Error("Redis chat event was not delivered"); }),
+    ]);
+    const event = JSON.parse(raw);
+    assert.equal(event.type, "chat");
+    assert.equal(event.message.text, text);
+  } finally {
+    socket?.terminate();
+    await receiver?.app.close();
+    await sender.app.close();
+  }
+});
+
 test("Sportmonks feed persists real-source balls and settles predictions independently", async (t) => {
   const replica = await buildApp(
     { ...settings, sportmonksToken: "fixture-token", sportmonksFixture: "42" },

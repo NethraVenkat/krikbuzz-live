@@ -3,7 +3,7 @@ import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import staticFiles from "@fastify/static";
 import { fileURLToPath } from "node:url";
-import { MatchStore, fail } from "./store.js";
+import { DEMO_INTERVAL_MS, MatchStore, fail } from "./store.js";
 import { createAuth } from "./auth.js";
 import { createHub } from "./hub.js";
 import { aiService, runWorker } from "./ai.js";
@@ -488,7 +488,9 @@ export async function buildApp(settings, options = {}) {
         if (ticking || Date.now() < nextCheck) return;
         ticking = advance(false)
           .then((b) => {
-            nextCheck = b ? Date.parse(b.recordedAt) + 2200 : Date.now() + 150;
+            nextCheck = b
+              ? Date.parse(b.recordedAt) + DEMO_INTERVAL_MS
+              : Date.now() + 150;
           })
           .catch((e) => app.log.error({ err: e }, "Simulator write failed"))
           .finally(() => (ticking = null));

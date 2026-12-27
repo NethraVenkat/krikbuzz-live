@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { createServer } from "vite";
+import { preview } from "vite";
 import { roundThrough, initialSeq, ballAt, askAt } from "../src/match.js";
-const server = await createServer({
-  server: { host: "127.0.0.1", port: 0, hmr: false },
-  define: { "import.meta.env.VITE_MATCH_SOURCE": '"api"' },
-});
-await server.listen();
+const server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
 const browser = await chromium.launch({
   channel: process.env.BROWSER_CHANNEL || "chrome",
 });
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  page.on("pageerror", (error) => console.error(error.message));
   await page.addInitScript(() => {
     window.SpeechRecognition = class {
       start() {
@@ -42,7 +39,9 @@ try {
       path = url.pathname;
     let status = 200,
       body = {};
-    if (path === "/api/matches") {
+    if (path === "/api/auth/google/config") {
+      body = { required: false };
+    } else if (path === "/api/matches") {
       body = [
         {
           id: "demo",
@@ -75,10 +74,6 @@ try {
           (ball) => ball.seq <= bootstrappedAt,
         ),
       };
-    } else if (path.endsWith("/balls")) {
-      const since = Number(url.searchParams.get("since"));
-      replays.push(since);
-      body = { balls: roundThrough(head).filter((x) => x.seq > since) };
     } else if (path.endsWith("/ask")) {
       const args = req.postDataJSON();
       askedSeq = args.asOfSeq;
@@ -105,9 +100,27 @@ try {
   });
   await page.routeWebSocket("**/ws?*", (s) => {
     socket = s;
+    const since = Number(new URL(s.url()).searchParams.get("since"));
+    replays.push(since);
+    for (const ball of roundThrough(head)) {
+      if (ball.seq > since) s.send(JSON.stringify({ type: "ball", ...ball }));
+    }
+    s.send(JSON.stringify({ type: "ready", seq: head }));
   });
-  await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
-  await page.getByText("Live connection", { exact: true }).waitFor();
+  await page.goto("http://127.0.0.1:" + server.httpServer.address().port, {
+    waitUntil: "domcontentloaded",
+    timeout: 60000,
+  });
+  try {
+    await page.waitForFunction(
+      () => document.querySelector(".status")?.textContent.trim() === "Connected",
+      undefined,
+      { timeout: 12000 },
+    );
+  } catch (error) {
+    console.error(JSON.stringify({ bootstrappedAt, replays, screen: (await page.locator("body").innerText()).slice(0, 450) }));
+    throw error;
+  }
   assert.equal(bootstrappedAt, initialSeq);
   assert.ok(!replays.includes(0));
   await page
@@ -227,10 +240,36 @@ try {
     await page.getByRole("slider", { name: "Replay position" }).inputValue(),
     "0",
   );
+  for (const width of [320, 360, 390, 430, 768, 820, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 850 });
+    const nav = page.getByRole("navigation", {
+      name: width <= 840 ? "Mobile navigation" : "Main navigation",
+      exact: true,
+    });
+    for (const name of [
+      "Match centre",
+      "Fixtures",
+      "Replay",
+      "Predictions",
+      "Fan chat",
+    ]) {
+      await nav.getByRole("link", { name, exact: true }).click();
+      await page
+        .getByRole("heading", { name, exact: true, level: 1 })
+        .waitFor();
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+        0,
+        name + " overflows at " + width + " px",
+      );
+    }
+  }
   console.log(
-    "API adapter fixtures passed: socket replay, delayed Ask, bearer authorization, moderation feedback, fixture search and save, navigation history, and over jumps.",
+    "API adapter passed: socket replay, delayed Ask, voice review, bearer authorization, moderation feedback, fixtures, over jumps, and all five pages at nine viewport widths.",
   );
 } finally {
   await browser.close();
-  await server.close();
+  await new Promise((resolve) => server.httpServer.close(resolve));
 }

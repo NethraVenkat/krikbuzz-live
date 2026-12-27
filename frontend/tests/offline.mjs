@@ -27,9 +27,8 @@ try {
   assert.equal(await page.locator(".score").innerText(), before);
   await page.waitForTimeout(2800);
   await context.setOffline(false);
-  await page.getByRole("button", { name: "View deliveries" }).waitFor();
-  await page.getByRole("button", { name: "View deliveries" }).click();
-  await page.getByRole("dialog", { name: "While you were away" }).waitFor();
+  await page.getByRole("button", { name: "60-second catch-up" }).click();
+  await page.getByRole("dialog", { name: "60-second catch-up" }).waitFor();
   console.log(
     "Production shell, offline reload, saved score and reconnect recap passed.",
   );

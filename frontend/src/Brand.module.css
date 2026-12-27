@@ -2,7 +2,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: #17392e;
+  color: #f8fbf1;
   background: none;
   border: 0;
   padding: 0;
@@ -15,10 +15,12 @@
 .brand img {
   width: 38px;
   height: 38px;
+  border-radius: 9px;
+  outline: 1px solid #98bf9170;
 }
 .live {
   font-weight: 500;
   font-style: italic;
   margin-left: 4px;
-  color: #49724b;
+  color: #c4f578;
 }

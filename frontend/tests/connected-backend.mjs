@@ -10,7 +10,10 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(process.env.TEST_URL || "http://127.0.0.1:5174");
   await page.getByText("Connected match service", { exact: true }).waitFor();
-  await page.getByText("Live connection", { exact: true }).waitFor();
+  await page
+    .locator(".status")
+    .filter({ hasText: /^Connected$/ })
+    .waitFor();
   await page
     .getByRole("button", { name: "Ask the match", exact: true })
     .first()

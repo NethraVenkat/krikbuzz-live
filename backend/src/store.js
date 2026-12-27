@@ -12,6 +12,8 @@ export function fail(statusCode, message) {
   return Object.assign(new Error(message), { statusCode });
 }
 const publicFields = { _id: 0 };
+const staleProducer = Symbol("Stale simulator cursor");
+export const DEMO_INTERVAL_MS = 2200;
 
 export class MatchStore {
   constructor(uri, database, generateCommentary = true) {
@@ -48,7 +50,8 @@ export class MatchStore {
         .collection("limits")
         .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     ]);
-    if (await this.head()) return;
+    this.producerHead = await this.head();
+    if (this.producerHead) return;
     const now = Date.now();
     const balls = Array.from({ length: seed }, (_, i) =>
       this.delivery(i + 1, now - (seed - 1 - i) * 2500),
@@ -75,6 +78,7 @@ export class MatchStore {
     } catch (e) {
       if (e.code !== 11000 || !(await this.head())) throw e;
     }
+    this.producerHead = await this.head();
   }
   delivery(seq, now) {
     const commentary = this.demoCommentary.get((seq - 1) % cycleLength);
@@ -161,16 +165,31 @@ export class MatchStore {
     const hello = await this.db.command({ hello: 1 }).catch(() => null);
     this.bulkDeliveryWrites = (hello?.maxWireVersion ?? 0) >= 25;
   }
-  async persistDeliveries(balls, jobs, session, predictionUpdates = []) {
+  async persistDeliveries(
+    balls,
+    jobs,
+    session,
+    predictionUpdates = [],
+    matchWrite,
+  ) {
     if (
       this.bulkDeliveryWrites &&
       balls.length &&
-      (jobs.length || predictionUpdates.length)
+      (matchWrite || jobs.length || predictionUpdates.length)
     ) {
       try {
         const namespace = this.db.databaseName + ".";
-        await this.client.bulkWrite(
+        const result = await this.client.bulkWrite(
           [
+            ...(matchWrite
+              ? [
+                  {
+                    namespace: namespace + "matches",
+                    name: "updateOne",
+                    ...matchWrite,
+                  },
+                ]
+              : []),
             ...balls.map((document) => ({
               namespace: namespace + "balls",
               name: "insertOne",
@@ -188,9 +207,9 @@ export class MatchStore {
               update,
             })),
           ],
-          { session },
+          { session, verboseResults: !!matchWrite },
         );
-        return;
+        return !matchWrite || result.updateResults?.get(0)?.matchedCount === 1;
       } catch (error) {
         const cause = error.cause || error;
         if (
@@ -201,6 +220,7 @@ export class MatchStore {
             ))
         )
           this.bulkDeliveryWrites = false;
+        if (cause.hasErrorLabel?.("TransientTransactionError")) throw cause;
         // Let the active transaction abort before a retry uses the compatibility path.
         throw error;
       }
@@ -242,61 +262,109 @@ export class MatchStore {
       ],
     };
   }
+  prepareDelivery(seq, now) {
+    const ball = this.delivery(seq, now);
+    const overDone = ball.legal && ball.scoreAfter.legalBalls % 6 === 0;
+    const inningsDone = ballAt(ball.seq + 1).innings !== ball.innings;
+    const jobs = [
+      ...(this.generateCommentary && ball.commentarySource !== "gemini"
+        ? [this.job(ball)]
+        : []),
+      ...(inningsDone ? [this.summaryJob(ball)] : []),
+    ];
+    const base = {
+      matchId: this.matchId,
+      roundId: ball.roundId,
+      innings: ball.innings,
+    };
+    const predictionUpdates = [];
+    if (overDone) {
+      let runs = ball.totalRuns;
+      for (let seq = ball.seq - 1; seq > 0; seq--) {
+        const previous = ballAt(seq);
+        if (
+          previous.roundId !== ball.roundId ||
+          previous.innings !== ball.innings ||
+          previous.over !== ball.over
+        )
+          break;
+        runs += previous.totalRuns;
+      }
+      predictionUpdates.push(
+        this.overSettlement({ ...base, over: ball.over }, runs),
+      );
+    }
+    if (inningsDone)
+      predictionUpdates.push({
+        filter: { ...base, status: "pending" },
+        update: { $set: { status: "void", points: 0 } },
+      });
+    return { ball, jobs, predictionUpdates, settled: overDone || inningsDone };
+  }
   async advance(force = false) {
-    return this.transaction(async (session) => {
-      const now = Date.now();
+    const now = Date.now();
+    const head = this.producerHead;
+    if (!force && head?.nextDue > now) return null;
+    const filter = {
+      _id: this.matchId,
+      ...(force ? {} : { nextDue: { $lte: now } }),
+    };
+    const update = {
+      $inc: { seq: 1, revision: 1 },
+      $set: { nextDue: now + DEMO_INTERVAL_MS },
+    };
+    let result;
+    if (head && this.bulkDeliveryWrites) {
+      try {
+        result = await this.transaction(async (session) => {
+          const delivery = this.prepareDelivery(head.seq + 1, now);
+          const saved = await this.persistDeliveries(
+            [{ ...delivery.ball }],
+            delivery.jobs,
+            session,
+            delivery.predictionUpdates,
+            { filter: { ...filter, seq: head.seq }, update },
+          );
+          if (!saved) throw staleProducer;
+          return delivery;
+        });
+      } catch (error) {
+        const duplicateBall =
+          error.code === 11000 || error.writeErrors?.get?.(1)?.code === 11000;
+        if (
+          this.bulkDeliveryWrites &&
+          !duplicateBall &&
+          error !== staleProducer
+        )
+          throw error;
+        this.producerHead = await this.head();
+        if (!force && this.producerHead?.nextDue > now) return null;
+      }
+    }
+    result ??= await this.transaction(async (session) => {
       const previous = await this.db
         .collection("matches")
-        .findOneAndUpdate(
-          { _id: this.matchId, ...(force ? {} : { nextDue: { $lte: now } }) },
-          { $inc: { seq: 1, revision: 1 }, $set: { nextDue: now + 2200 } },
-          { session, returnDocument: "before" },
-        );
-      if (!previous) return null;
-      const ball = this.delivery(previous.seq + 1, now);
-      const overDone = ball.legal && ball.scoreAfter.legalBalls % 6 === 0;
-      const inningsDone = ballAt(ball.seq + 1).innings !== ball.innings;
-      const jobs = [
-        ...(this.generateCommentary && ball.commentarySource !== "gemini"
-          ? [this.job(ball)]
-          : []),
-        ...(inningsDone ? [this.summaryJob(ball)] : []),
-      ];
-      const base = {
-        matchId: this.matchId,
-        roundId: ball.roundId,
-        innings: ball.innings,
-      };
-      const predictionUpdates = [];
-      if (overDone) {
-        let runs = ball.totalRuns;
-        for (let seq = ball.seq - 1; seq > 0; seq--) {
-          const previous = ballAt(seq);
-          if (
-            previous.roundId !== ball.roundId ||
-            previous.innings !== ball.innings ||
-            previous.over !== ball.over
-          )
-            break;
-          runs += previous.totalRuns;
-        }
-        predictionUpdates.push(
-          this.overSettlement({ ...base, over: ball.over }, runs),
-        );
-      }
-      if (inningsDone)
-        predictionUpdates.push({
-          filter: { ...base, status: "pending" },
-          update: { $set: { status: "void", points: 0 } },
+        .findOneAndUpdate(filter, update, {
+          session,
+          returnDocument: "before",
         });
+      if (!previous) return null;
+      const delivery = this.prepareDelivery(previous.seq + 1, now);
       await this.persistDeliveries(
-        [{ ...ball }],
-        jobs,
+        [{ ...delivery.ball }],
+        delivery.jobs,
         session,
-        predictionUpdates,
+        delivery.predictionUpdates,
       );
-      return { ball, settled: overDone || inningsDone };
+      return delivery;
     });
+    if (!result) return null;
+    if (result.ball.seq > (this.producerHead?.seq || 0))
+      this.producerHead = {
+        seq: result.ball.seq,
+        nextDue: now + DEMO_INTERVAL_MS,
+      };
+    return { ball: result.ball, settled: result.settled };
   }
   async predict(user, input) {
     try {
