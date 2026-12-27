@@ -266,7 +266,7 @@ function TelecastLink({ url, label }) {
   );
 }
 
-function Hero({ b, view, group, firstInnings, providerStatus, page }) {
+function Hero({ b, view, group, firstInnings, providerStatus, scoreSummary, page }) {
   const team = clubs[b.team],
     s = b.scoreAfter;
   const recent = group.filter((x) => x.over === b.over);
@@ -299,6 +299,13 @@ function Hero({ b, view, group, firstInnings, providerStatus, page }) {
                     : "LAST VERIFIED SCORE"}
           </span>
           <span>T20 · Innings {b.innings}</span>
+          {scoreSummary && (
+            <span className="provider-score-summary">
+              Match summary · {scoreSummary.innings.map((innings) =>
+                `${innings.team} ${innings.runs}/${innings.wickets} (${innings.overs} ov)`,
+              ).join(" · ")}
+            </span>
+          )}
         </div>
         <div className="scorestage">
           <div>
@@ -721,6 +728,11 @@ function MatchCentre({ matches, webSession }) {
     b?.source === "sportmonks" && feed?.broadcaster?.roundId === b.roundId
       ? feed.broadcaster
       : undefined;
+  const scoreSummary =
+    !view && matchId === "live" && b?.source === "sportmonks" &&
+    providerStatus === "stale" && feed?.scoreSummary?.roundId === b.roundId
+      ? feed.scoreSummary
+      : undefined;
   const latestBall = currentHistory.at(-1);
   const videoSettings = {
     playerUrl:
@@ -731,12 +743,11 @@ function MatchCentre({ matches, webSession }) {
         : undefined,
     videoKey: "krikbuzz.replay.youtube." + (matchId === "live" ? "real" : "simulation"),
   };
-  const replayPlayer = videoSettings.playerUrl;
   useEffect(() => save(prefix + "view", ownView?.replayOnly ? null : ownView), [ownView]);
   useEffect(() => {
-    if (ownView?.replayOnly && (page !== "Replay" || replayPlayer))
+    if (ownView?.replayOnly && page !== "Replay")
       setView(null);
-  }, [page, replayPlayer, ownView?.replayOnly]);
+  }, [page, ownView?.replayOnly]);
   const needsReplay = apiMode && !!view?.seq && !b;
   useEffect(() => {
     if (!needsReplay) return;
@@ -1052,6 +1063,7 @@ function MatchCentre({ matches, webSession }) {
               group={group}
               view={view}
               providerStatus={providerStatus}
+              scoreSummary={scoreSummary}
               page={page}
               firstInnings={
                 b.innings === 2
@@ -1060,9 +1072,11 @@ function MatchCentre({ matches, webSession }) {
               }
             />
             <div className="match-actions" aria-label="Match tools">
-              <button onClick={() => setModal("sync")}>
-                <Radio size={16} aria-hidden="true" /> Sync
-              </button>
+              {!watch.code && (
+                <button onClick={sync}>
+                  <Radio size={16} aria-hidden="true" /> Sync
+                </button>
+              )}
               <button onClick={() => setModal("alerts")}>
                 <Bell size={16} aria-hidden="true" /> Wicket alerts
               </button>
@@ -1195,8 +1209,7 @@ function MatchCentre({ matches, webSession }) {
                       showOverJump
                       {...videoSettings}
                       reviewThrough={reviewThrough}
-                      watchUrl={watch.code ? undefined : telecast || broadcaster?.url}
-                      watchLabel={telecast ? "Watch live on broadcaster" : broadcaster?.label ? "Open " + broadcaster.label : undefined}
+                      broadcaster={watch.code ? undefined : broadcaster}
                       live={live}
                       paused={view?.paused}
                       toggle={

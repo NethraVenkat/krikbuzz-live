@@ -123,6 +123,8 @@ const dateLabel = (fixture) => {
 const timeLabel = (fixture) =>
   timeFormat.format(new Date(fixture.startsAt)) + " IST";
 const done = (fixture) => fixture.status === "Finished";
+const inPlay = (fixture) =>
+  ["1st Innings", "Innings Break", "2nd Innings"].includes(fixture.status);
 const competitionLabel = (fixture) =>
   [fixture.format, fixture.league].filter(Boolean).join(" • ");
 const savedKey = "krikbuzz.saved-fixtures";
@@ -212,7 +214,9 @@ function MatchRow({
             </>
           ) : (
             <>
-              {fixture.id === schedule[0].id && (
+              {inPlay(fixture) ? (
+                <Badge>In progress</Badge>
+              ) : fixture.id === schedule[0].id && (
                 <Badge simulation>Simulation</Badge>
               )}
               <span>{competitionLabel(fixture)}</span>
@@ -231,7 +235,7 @@ function MatchRow({
       </div>
       {expanded && (
         <div className="fixture-details">
-          {complete ? (
+          {complete || inPlay(fixture) ? (
             <ArchiveScorecard fixture={details || fixture} />
           ) : (
             <p>
@@ -257,7 +261,7 @@ function MatchRow({
               <Bookmark size={15} />{" "}
               {saved ? "Remove saved match" : "Save match"}
             </button>
-            {!complete && (
+            {!complete && !inPlay(fixture) && (
               <a
                 className="fan-action"
                 href={calendarFile(fixture)}
@@ -396,6 +400,7 @@ export default function FixturesPage({ liveMatch }) {
     .filter(
       (fixture) =>
         !done(fixture) &&
+        !inPlay(fixture) &&
         (simulation || Date.parse(fixture.startsAt) > Date.now()),
     )
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
@@ -445,17 +450,18 @@ export default function FixturesPage({ liveMatch }) {
       terms.every((term) => text.includes(term)) &&
       (filter === "All matches" ||
         (filter === "Saved matches" && saved.includes(fixture.id)) ||
-        (filter === "Upcoming" && !done(fixture)) ||
+        (filter === "Upcoming" && !done(fixture) && !inPlay(fixture)) ||
         (filter === "Completed" && done(fixture)) ||
         filter === fixture.home ||
         filter === fixture.away)
     );
   }
   const groups = [
+    ["In progress", fixtures.filter((fixture) => inPlay(fixture) && matches(fixture))],
     ["Upcoming", upcoming.filter(matches)],
     ["Completed", completed.filter(matches)],
   ];
-  const exportFile = calendarFile(groups[0][1]);
+  const exportFile = calendarFile(upcoming.filter(matches));
   const next = upcoming[0];
   function switchSource(value) {
     setSource(value);
@@ -538,9 +544,9 @@ export default function FixturesPage({ liveMatch }) {
           )}
         </div>
       </div>
-      {!simulation && liveMatch?.status === "live" && (
+      {!simulation && liveMatch?.seq > 0 && (
         <div className="notice">
-          <a href="/?match=live">Open live scorecard for {liveMatch.name}</a>
+          <a href="/?match=live">Open {liveMatch.status === "live" ? "live" : "real"} scorecard for {liveMatch.name}</a>
         </div>
       )}
       <div className="fixtures-grid">

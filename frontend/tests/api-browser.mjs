@@ -33,6 +33,7 @@ try {
     askedSeq,
     chatAuthorized = false,
     bootstrappedAt,
+    officialPlayer = false,
     replays = [];
   await page.route("https://www.youtube.com/embed/**", (route) =>
     route.fulfill({ contentType: "text/html", body: "<title>Test YouTube embed</title>" }),
@@ -56,11 +57,36 @@ try {
         { id: "live", name: "Real match fixture", status: "live", seq: head },
       ];
     } else if (path === "/api/feed-status") {
-      body = { configured: true, state: "waiting_for_covered_t20" };
+      const roundId = ballAt(head).roundId;
+      body = {
+        configured: true,
+        state: "live",
+        broadcaster: {
+          url: "https://www.hotstar.com/in/sports",
+          label: "JioHotstar (India)",
+          alternate: {
+            url: "https://www.willow.tv/live-cricket-stream/151668",
+            label: "Willow TV (US & Canada)",
+          },
+          roundId,
+        },
+        ...(officialPlayer && {
+          player: { url: "https://www.youtube.com/embed/7IKN6U_oHwE", roundId },
+        }),
+      };
     } else if (path === "/api/match-calendar") {
       body = {
         status: "available",
         fixtures: [
+          {
+            id: "71112",
+            home: "India",
+            away: "Sri Lanka",
+            league: "Twenty20 International",
+            startsAt: new Date(Date.now() - 3600000).toISOString(),
+            status: "2nd Innings",
+            innings: [{ team: "Sri Lanka", number: 2, runs: 156, wickets: 5, overs: 13.3 }],
+          },
           {
             id: "42",
             home: "Sydney Sixers",
@@ -107,10 +133,16 @@ try {
   });
   await page.routeWebSocket("**/ws?*", (s) => {
     socket = s;
-    const since = Number(new URL(s.url()).searchParams.get("since"));
+    const params = new URL(s.url()).searchParams;
+    const since = Number(params.get("since"));
+    const real = params.get("matchId") === "live";
     replays.push(since);
     for (const ball of roundThrough(head)) {
-      if (ball.seq > since) s.send(JSON.stringify({ type: "ball", ...ball }));
+      if (ball.seq > since) s.send(JSON.stringify({
+        type: "ball",
+        ...ball,
+        ...(real && { source: "sportmonks", matchId: "live" }),
+      }));
     }
     s.send(JSON.stringify({ type: "ready", seq: head }));
   });
@@ -128,6 +160,28 @@ try {
   assert.equal(connection, "Connected");
   assert.equal(bootstrappedAt, initialSeq);
   assert.ok(!replays.includes(0));
+  const commentary = page.getByRole("region", { name: "Ball commentary" });
+  const deliveries = commentary.locator(".delivery");
+  const initialDeliveryCount = await deliveries.count();
+  await commentary.getByRole("button", { name: "Earlier deliveries" }).click();
+  assert.ok(await deliveries.count() > initialDeliveryCount);
+  await page.getByLabel("Filter deliveries").selectOption("Wickets");
+  assert.equal(await deliveries.count(), await commentary.locator(".wicket-delivery").count());
+  await page.getByLabel("Filter deliveries").selectOption("Boundaries");
+  assert.ok(await deliveries.count() > 0);
+  await page.getByLabel("Filter deliveries").selectOption("All balls");
+  await page.getByRole("button", { name: "Pause feed" }).click();
+  await page.getByRole("button", { name: "Resume feed" }).click();
+  await page.getByRole("button", { name: "Scorecard", exact: true }).click();
+  await page.getByRole("cell", { name: /Arjun Rao/ }).waitFor();
+  await page.getByRole("button", { name: "Commentary", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.getByRole("button", { name: "Sync", exact: true }).click();
+  const mobileSync = page.getByRole("dialog");
+  await mobileSync.getByLabel("Delivery on your screen").selectOption(String(initialSeq));
+  assert.ok(await mobileSync.getByRole("button", { name: "I just saw this ball" }).isEnabled());
+  await mobileSync.getByRole("button", { name: "Close dialog" }).click();
+  await page.setViewportSize({ width: 1280, height: 850 });
   await page
     .getByRole("button", { name: "Match calendar", exact: true })
     .click();
@@ -223,6 +277,13 @@ try {
     .click();
   assert.equal(new URL(page.url()).searchParams.get("page"), "fixtures");
   await page.getByLabel("Fixture source").selectOption("real");
+  await page.getByRole("heading", { name: "In progress", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Details for India vs Sri Lanka" }).click();
+  await page.getByText(/156\/5/).waitFor();
+  await page.getByRole("button", { name: "Upcoming", exact: true }).click();
+  assert.equal(await page.getByRole("heading", { name: "In progress", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "All matches", exact: true }).click();
+  await page.getByLabel("Competition").selectOption("Big Bash League");
   await page.getByRole("searchbox", { name: "Search fixtures" }).fill("Sydney");
   await page
     .getByRole("heading", { name: "Sydney Sixers vs Brisbane Heat" })
@@ -287,9 +348,21 @@ try {
   await setVideo("Az52B-vdUsw");
   await page.getByRole("link", { name: "Real match", exact: true }).click();
   await page.getByText("Sportmonks", { exact: true }).waitFor();
+  assert.equal(await replay.getByRole("link", { name: /Watch on Willow TV/ }).getAttribute("href"),
+    "https://www.willow.tv/live-cricket-stream/151668");
+  assert.equal(await replay.getByRole("link", { name: /Watch on JioHotstar/ }).getAttribute("href"),
+    "https://www.hotstar.com/in/sports");
   await setVideo("qyDpetzHRBA");
   await page.reload();
   assert.match(await replay.locator("iframe").getAttribute("src"), /qyDpetzHRBA/);
+  officialPlayer = true;
+  await page.reload();
+  await replay.getByTitle("Official live cricket telecast").waitFor();
+  await replay.getByRole("button", { name: "Replay score from the start" }).click();
+  await replay.getByRole("button", { name: "Pause score replay" }).waitFor();
+  await replay.getByRole("button", { name: "Back to video" }).click();
+  await replay.getByTitle("Official live cricket telecast").waitFor();
+  officialPlayer = false;
   await page.getByRole("link", { name: "Simulation", exact: true }).click();
   assert.match(await replay.locator("iframe").getAttribute("src"), /Az52B-vdUsw/);
   await replay.getByText("Change YouTube video", { exact: true }).click();

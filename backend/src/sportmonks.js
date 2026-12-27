@@ -255,7 +255,15 @@ export class SportmonksStore extends MatchStore {
       ...(broadcaster?.url && live && { telecast: { url: broadcaster.url, roundId: h.liveRound || 1 } }),
       ...(embedUrl && live && { player: { url: embedUrl, roundId: h.liveRound || 1 } }),
       ...(broadcaster?.url && scheduleBroadcaster && {
-        broadcaster: { url: broadcaster.url, label: broadcaster.label, roundId: h.liveRound || 1 },
+        broadcaster: {
+          url: broadcaster.url,
+          label: broadcaster.label,
+          roundId: h.liveRound || 1,
+          ...(broadcaster.alternate && { alternate: broadcaster.alternate }),
+        },
+      }),
+      ...(scheduled?.scoreSummary?.innings.length && {
+        scoreSummary: { ...scheduled.scoreSummary, roundId: h.liveRound || 1 },
       }),
     };
   }

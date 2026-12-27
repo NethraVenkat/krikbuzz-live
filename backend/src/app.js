@@ -189,6 +189,16 @@ export async function buildApp(settings, options = {}) {
             return fixture && {
               ...broadcasterForFixture(fixture),
               finished: fixture.status === "Finished",
+              ...(result.status === "available" && {
+                scoreSummary: {
+                  updatedAt: result.updatedAt,
+                  innings: fixture.innings.filter((innings) =>
+                    Number.isSafeInteger(innings.runs) &&
+                    Number.isSafeInteger(innings.wickets) &&
+                    Number.isFinite(innings.overs),
+                  ),
+                },
+              }),
             };
           }, settings.telecastEmbeds)
         : {

@@ -15,6 +15,15 @@ const bblMatches = {
 export function broadcasterForFixture(fixture, overrides) {
   const url = overrides?.get(fixture.id);
   if (url) return { url, label: "Official broadcaster" };
+  if (fixture.id === "71112")
+    return {
+      url: "https://www.hotstar.com/in/sports",
+      label: "JioHotstar (India)",
+      alternate: {
+        url: "https://www.willow.tv/live-cricket-stream/151668",
+        label: "Willow TV (US & Canada)",
+      },
+    };
   if (fixture.league !== "Big Bash League" ||
       fixture.startsAt < "2026-12-12" || fixture.startsAt >= "2027-01-27")
     return undefined;

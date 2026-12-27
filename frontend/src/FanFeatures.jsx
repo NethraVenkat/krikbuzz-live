@@ -32,7 +32,7 @@ function Action({ icon: Icon, children, ...props }) {
 
 const archivedBroadcast = "uhxpoob6-h4";
 
-function MatchVideo({ playerUrl, videoKey, onScoreReplay }) {
+function MatchVideo({ playerUrl, videoKey, broadcaster, onScoreReplay }) {
   const [saved, setSaved] = useState(() => read(videoKey, ""));
   const [input, setInput] = useState(saved || "");
   const [error, setError] = useState("");
@@ -55,9 +55,18 @@ function MatchVideo({ playerUrl, videoKey, onScoreReplay }) {
   }
   return (
     <>
+      {!officialPlayer && broadcaster && (
+        <div className="fan-buttons">
+          {[broadcaster, broadcaster.alternate].filter(Boolean).map(({ url, label }) => (
+            <a className="telecast-link" key={url} href={url} target="_blank" rel="noopener noreferrer">
+              Watch on {label}
+            </a>
+          ))}
+        </div>
+      )}
       {archive && (
         <p className="replay-video-note" role="status">
-          No live video yet. Replay: Surrey vs Somerset.
+          {broadcaster ? "In-app replay · Surrey vs Somerset" : "No live video yet. Replay: Surrey vs Somerset."}
         </p>
       )}
       {customPlayer && !officialPlayer && (
@@ -139,8 +148,7 @@ export function ReplayTimeline({
   playerUrl,
   videoKey,
   reviewThrough,
-  watchUrl,
-  watchLabel,
+  broadcaster,
 }) {
   if (!rows.length)
     return (
@@ -150,6 +158,7 @@ export function ReplayTimeline({
             key={videoKey}
             playerUrl={playerUrl}
             videoKey={videoKey}
+            broadcaster={broadcaster}
           />
         )}
         <p className="muted">Deliveries will appear here when play starts.</p>
@@ -191,6 +200,7 @@ export function ReplayTimeline({
           key={videoKey}
           playerUrl={playerUrl}
           videoKey={videoKey}
+          broadcaster={broadcaster}
           onScoreReplay={
             canSeek && rows.length > 1
               ? () => onSeek(rows[0].seq, { play: true, replayOnly: true })
@@ -238,18 +248,6 @@ export function ReplayTimeline({
               {playing ? <Pause size={26} /> : <Play size={26} />}
             </button>
           )}
-        </div>
-      )}
-      {watchUrl && (
-        <div className="replay-broadcaster">
-          <a
-            className="telecast-link"
-            href={watchUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {watchLabel || "Open broadcaster"}
-          </a>
         </div>
       )}
       <label>

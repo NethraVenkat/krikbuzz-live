@@ -60,6 +60,32 @@ test("a confirmed completed fixture with broken history keeps its verified prefi
   assert.ok(store.nextDiscovery > Date.now());
 });
 
+test("returns the official watch links and score summary separately from a stale ball feed", async () => {
+  const match = broadcasterForFixture({ id: "71112" });
+  const scoreSummary = {
+    updatedAt: new Date().toISOString(),
+    innings: [{ team: "Sri Lanka", number: 2, runs: 156, wickets: 5, overs: 13.3 }],
+  };
+  const store = {
+    head: async () => ({
+      fixtureId: "71112",
+      liveRound: 6,
+      seq: 733,
+      sourceStatus: "stale",
+      feedCheckedAt: new Date(),
+    }),
+  };
+  const status = await SportmonksStore.prototype.readiness.call(
+    store, new Map(), async () => ({ ...match, scoreSummary }),
+  );
+  assert.equal(status.state, "stale");
+  assert.equal(status.player, undefined);
+  assert.equal(status.telecast, undefined);
+  assert.equal(status.broadcaster.url, "https://www.hotstar.com/in/sports");
+  assert.equal(status.broadcaster.alternate.url, "https://www.willow.tv/live-cricket-stream/151668");
+  assert.deepEqual(status.scoreSummary, { ...scoreSummary, roundId: 6 });
+});
+
 test("BBL broadcaster links are available before play and completed matches have no live badge", async () => {
   const fixture = { id: "70811", startsAt: "2026-12-28T08:15:00Z", league: "Big Bash League" };
   const broadcaster = broadcasterForFixture(fixture);

@@ -2815,6 +2815,20 @@ button svg {
 .replay-page .replay-controls {
   margin-top: 0;
 }
+.herotop .provider-score-summary {
+  margin-left: auto;
+  text-align: end;
+}
+@media (max-width: 600px) {
+  .herotop:has(.provider-score-summary) {
+    flex-wrap: wrap;
+  }
+  .herotop .provider-score-summary {
+    flex-basis: 100%;
+    margin-left: 0;
+    text-align: start;
+  }
+}
 .replay-live-player {
   width: 100%;
   aspect-ratio: 16 / 9;
