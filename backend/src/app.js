@@ -9,7 +9,7 @@ import { createHub } from "./hub.js";
 import { aiService, runWorker } from "./ai.js";
 import { SportmonksStore } from "./sportmonks.js";
 import { registerFanRooms } from "./fan-rooms.js";
-import { createMatchCalendar } from "./match-calendar.js";
+import { broadcasterForFixture, createMatchCalendar } from "./match-calendar.js";
 import { registerWicketAlerts } from "./wicket-alerts.js";
 
 const str = (min, max) => ({ type: "string", minLength: min, maxLength: max });
@@ -132,7 +132,16 @@ export async function buildApp(settings, options = {}) {
       req.fan = await auth.verify(bearer(req));
     };
     const calendar = createMatchCalendar(settings.sportmonksToken, app.log);
-    app.get("/api/match-calendar", async () => calendar.load());
+    app.get("/api/match-calendar", async () => {
+      const result = await calendar.load();
+      return {
+        ...result,
+        fixtures: result.fixtures.map((fixture) => ({
+          ...fixture,
+          broadcaster: broadcasterForFixture(fixture, settings.telecasts),
+        })),
+      };
+    });
     app.get(
       "/api/match-calendar/:fixture/scorecard",
       {
@@ -174,7 +183,14 @@ export async function buildApp(settings, options = {}) {
     app.get("/api/feed-status", async (_req, reply) => {
       reply.header("Cache-Control", "no-store");
       return live
-        ? live.readiness(settings.telecasts)
+        ? live.readiness(settings.telecasts, async (id) => {
+            const result = await calendar.load();
+            const fixture = result.fixtures.find((item) => item.id === id);
+            return fixture && {
+              ...broadcasterForFixture(fixture),
+              finished: fixture.status === "Finished",
+            };
+          })
         : {
             provider: "sportmonks",
             configured: false,

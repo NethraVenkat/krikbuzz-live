@@ -234,21 +234,27 @@ export class SportmonksStore extends MatchStore {
       openTarget: h.sourceStatus === "live" ? this.target(b) : null,
     };
   }
-  async readiness(telecasts) {
+  async readiness(telecasts, scheduleBroadcaster) {
     const h = await this.head();
     const checkedAt = h.feedCheckedAt || h.checkedAt || null;
     const state = h.feedReason || (h.seq ? h.sourceStatus || "waiting" : "waiting");
-    const url =
-      state === "live" &&
-      checkedAt &&
-      Date.now() - Number(new Date(checkedAt)) <= 60_000 &&
-      telecasts?.get(String(h.fixtureId));
+    const fixtureId = String(h.fixtureId);
+    const scheduled = h.fixtureId && await scheduleBroadcaster?.(fixtureId);
+    const override = telecasts?.get(fixtureId);
+    const broadcaster = override
+      ? { url: override, label: "Official broadcaster" }
+      : scheduled;
+    const live = state === "live" && checkedAt && !scheduled?.finished &&
+      Date.now() - Number(new Date(checkedAt)) <= 60_000;
     return {
       provider: "sportmonks",
       configured: true,
       state,
       checkedAt,
-      ...(url && { telecast: { url, roundId: h.liveRound || 1 } }),
+      ...(broadcaster?.url && live && { telecast: { url: broadcaster.url, roundId: h.liveRound || 1 } }),
+      ...(broadcaster?.url && scheduleBroadcaster && {
+        broadcaster: { url: broadcaster.url, label: broadcaster.label, roundId: h.liveRound || 1 },
+      }),
     };
   }
   target(b) {

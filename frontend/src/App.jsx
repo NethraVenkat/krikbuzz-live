@@ -155,6 +155,7 @@ function Broadcast({
   replay,
   watchPage,
   telecast,
+  broadcaster,
 }) {
   return (
     <section className="broadcast">
@@ -182,7 +183,9 @@ function Broadcast({
         <div className="watch-preview">
           <img src="/cricket-replay.jpg" alt="" />
           <div className="watch-preview-caption">
-            {telecast ? <TelecastLink url={telecast} /> : "Telecast unavailable"}
+            {telecast ? <TelecastLink url={telecast} /> :
+              broadcaster ? <TelecastLink url={broadcaster.url} label={broadcaster.label} /> :
+                "Telecast unavailable"}
           </div>
         </div>
       ) : <p>
@@ -190,8 +193,10 @@ function Broadcast({
           ? "Your score follows your viewing position."
           : "Sync the score to your stream. See each ball when you see it on screen."}
       </p>}
-      {telecast && !watchPage && (
-        <div className="broadcast-telecast"><TelecastLink url={telecast} /></div>
+      {!watchPage && (telecast || broadcaster) && (
+        <div className="broadcast-telecast">
+          <TelecastLink url={telecast || broadcaster.url} label={telecast ? undefined : broadcaster.label} />
+        </div>
       )}
       {room ? (
         <div className="bcontrols">
@@ -250,11 +255,11 @@ function Broadcast({
   );
 }
 
-function TelecastLink({ url }) {
+function TelecastLink({ url, label }) {
   return (
     <a className="telecast-link" href={url} target="_blank" rel="noopener noreferrer">
       <TvMinimalPlay size={16} aria-hidden="true" />
-      Watch live telecast
+      {label ? "Open " + label : "Watch live telecast"}
     </a>
   );
 }
@@ -706,6 +711,10 @@ function MatchCentre({ matches, webSession }) {
     feed?.telecast &&
     feed.telecast.roundId === b.roundId
       ? feed.telecast.url
+      : undefined;
+  const broadcaster =
+    b?.source === "sportmonks" && feed?.broadcaster?.roundId === b.roundId
+      ? feed.broadcaster
       : undefined;
   useEffect(() => save(prefix + "view", ownView), [ownView]);
   const needsReplay = apiMode && !!view?.seq && !b;
@@ -1160,6 +1169,7 @@ function MatchCentre({ matches, webSession }) {
                     replay={page === "Replay"}
                     watchPage={page === "Fan chat"}
                     telecast={telecast}
+                    broadcaster={broadcaster}
                     view={view}
                     head={watch.code ? lastInRound : head}
                     room={watch.room}

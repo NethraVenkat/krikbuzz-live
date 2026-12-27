@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeFixture, SportmonksStore } from "../src/sportmonks.js";
 import { config } from "../src/config.js";
-import { createMatchCalendar } from "../src/match-calendar.js";
+import { broadcasterForFixture, createMatchCalendar } from "../src/match-calendar.js";
 import { wicketNotification } from "../src/wicket-alerts.js";
 
 test("only returns the configured broadcaster for the current verified live fixture", async () => {
@@ -35,6 +35,23 @@ test("only returns the configured broadcaster for the current verified live fixt
     () => config({ ...env, LIVE_TELECAST_URLS: '{"101":"javascript:alert(1)"}' }),
     /LIVE_TELECAST_URLS/,
   );
+});
+
+test("BBL broadcaster links are available before play and completed matches have no live badge", async () => {
+  const fixture = { id: "70811", startsAt: "2026-12-28T08:15:00Z", league: "Big Bash League" };
+  const broadcaster = broadcasterForFixture(fixture);
+  assert.match(broadcaster.url, /brisbane-heat-vs-adelaide-strikers/);
+  assert.match(broadcasterForFixture({ ...fixture, id: "70812" }).url, /\/matches$/);
+  assert.equal(broadcasterForFixture({ ...fixture, startsAt: "2027-12-28T08:15:00Z" }), undefined);
+  const store = { head: async () => ({
+    seq: 12, sourceStatus: "live", checkedAt: new Date(), fixtureId: fixture.id,
+  }) };
+  const readiness = (finished) => SportmonksStore.prototype.readiness.call(
+    store, new Map(), async () => ({ ...broadcaster, finished }),
+  );
+  assert.equal((await readiness(false)).telecast.url, broadcaster.url);
+  assert.equal((await readiness(true)).telecast, undefined);
+  assert.equal((await readiness(true)).broadcaster.url, broadcaster.url);
 });
 
 export function fixture(count = 7) {

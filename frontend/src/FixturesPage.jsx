@@ -247,6 +247,7 @@ function MatchRow({
           )}
           {error && <p role="status">{error}</p>}
           <div className="fan-buttons">
+            {fixture.broadcaster && <FixtureBroadcaster broadcaster={fixture.broadcaster} />}
             <button
               type="button"
               className="fan-action"
@@ -277,6 +278,14 @@ function MatchRow({
   );
 }
 
+function FixtureBroadcaster({ broadcaster }) {
+  return (
+    <a className="telecast-link" href={broadcaster.url} target="_blank" rel="noopener noreferrer">
+      Open {broadcaster.label}
+    </a>
+  );
+}
+
 function FixturePreview({ fixture }) {
   const pickKey = "krikbuzz.fixture-pick." + fixture.id;
   const [choice, setChoice] = useState(() =>
@@ -304,6 +313,9 @@ function FixturePreview({ fixture }) {
               <Trophy size={17} /> {competitionLabel(fixture)}
             </span>
           </div>
+          {fixture.broadcaster && (
+            <div className="broadcast-telecast"><FixtureBroadcaster broadcaster={fixture.broadcaster} /></div>
+          )}
         </div>
       </section>
       <section className="card fixture-prediction">

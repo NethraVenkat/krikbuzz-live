@@ -6,6 +6,25 @@ const INCLUDES = "localteam,visitorteam,league,venue,runs";
 const date = (ms) => new Date(ms).toISOString().slice(0, 10);
 const name = (person) => person?.fullname || person?.name;
 
+const bblWatch = "https://www.fancode.com/cricket/tour/big-bash-league-2026-27-20064295";
+const bblMatches = {
+  "70810": "sydney-thunder-vs-melbourne-renegades-4251280",
+  "70811": "brisbane-heat-vs-adelaide-strikers-4251281",
+};
+
+export function broadcasterForFixture(fixture, overrides) {
+  const url = overrides?.get(fixture.id);
+  if (url) return { url, label: "Official broadcaster" };
+  if (fixture.league !== "Big Bash League" ||
+      fixture.startsAt < "2026-12-12" || fixture.startsAt >= "2027-01-27")
+    return undefined;
+  const match = bblMatches[fixture.id];
+  return {
+    url: match ? `${bblWatch}/matches/${match}/live-match-info` : `${bblWatch}/matches`,
+    label: "FanCode (India)",
+  };
+}
+
 function summarize(fixture) {
   return {
     id: String(fixture.id),
